@@ -18,10 +18,11 @@ export type ModelTier = "haiku" | "sonnet" | "opus";
 /**
  * Reasoning-effort level passed through to the SDK's `query()` options
  * (`Options.effort` in `@anthropic-ai/claude-agent-sdk`'s `sdk.d.ts`). When
- * omitted, the SDK applies its own model-specific default (on Sonnet 5 this
- * is `"high"` with adaptive thinking on) — see DECISIONS.md
- * § effort-tuning-implement-fix for why `implement`/`fix` pin `"medium"`
- * explicitly rather than inherit that silent default.
+ * omitted, the SDK applies its own model-specific default (`"high"` on
+ * Sonnet 5.5, `"medium"` on Opus 5.5 and Haiku 5.5) — a silent default that
+ * differs per model. Every shipped workflow node therefore pins `"xhigh"`
+ * explicitly (see DECISIONS.md § models-5-5-xhigh-visible-in-ui) so the level
+ * that runs is the level the UI shows.
  */
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -124,8 +125,8 @@ export type Node = {
   model?: ModelTier;
   /**
    * Reasoning-effort level passed through to `Options.effort`. Omit = SDK
-   * default (model-specific; e.g. `"high"` on Sonnet 5 with adaptive
-   * thinking on — see EffortLevel's doc comment).
+   * default (model-specific — see EffortLevel's doc comment). Shipped
+   * workflows pin every node explicitly.
    */
   effort?: EffortLevel;
   /** Tool names auto-allowed for this node's SDK session. */

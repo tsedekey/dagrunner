@@ -93,8 +93,19 @@ export type NodeState = {
   endedAt?: string;
   /** Absolute paths to artifact files produced by this node. */
   artifacts: string[];
-  /** Model tier actually used (or 'unpinned'). */
+  /**
+   * Pinned model id the node's SDK session ran (or, before it starts, will
+   * run) with, e.g. "claude-sonnet-5-5". Absent when the node is unpinned.
+   * Written at run creation as the plan and rewritten when the node starts
+   * (see `pinnedModelOf`) — the started value is the truth.
+   */
   model?: string;
+  /**
+   * Reasoning-effort level the node's SDK session ran with. Written only when
+   * the node starts; absent on nodes that have not started and on runs
+   * started before this field existed (the UI shows nothing rather than guess).
+   */
+  effort?: string;
   /** Current loop / gate iteration count. */
   iteration: number;
   /** Claude session ID, persisted for gate resume. */

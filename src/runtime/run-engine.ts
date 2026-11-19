@@ -31,6 +31,7 @@ export const activeRun: { runDir?: string; homeDir?: string } = {};
 import { join, basename, dirname } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import type { Workflow } from "../core/types.js";
+import { MODEL_IDS, pinnedModelOf } from "../core/models.js";
 import type { DagrunnerConfig } from "../config/xdg.js";
 import { accrueSessionCost, readState, writeState } from "../core/state.js";
 import { appendEvent } from "../core/events.js";
@@ -821,12 +822,6 @@ function makeCtx(runDir: string) {
 // Initial node state factory
 // ---------------------------------------------------------------------------
 
-const MODEL_IDS: Record<string, string> = {
-  haiku: "claude-haiku-5-5",
-  sonnet: "claude-sonnet-5",
-  opus: "claude-opus-5-5",
-};
-
 function makeInitialNodeStates(workflow: Workflow): Record<string, NodeState> {
   const nodes: Record<string, NodeState> = {};
   for (const node of workflow.nodes) {
@@ -836,9 +831,8 @@ function makeInitialNodeStates(workflow: Workflow): Record<string, NodeState> {
       iteration: 0,
       cost: 0,
       gateHistory: [],
-      ...(node.model !== undefined
-        ? { model: MODEL_IDS[node.model] ?? node.model }
-        : {}),
+      // Planned pin; dag.ts re-records what actually ran when the node starts.
+      ...pinnedModelOf(node),
     };
   }
   return nodes;
@@ -1736,7 +1730,7 @@ export async function resumeRun(opts: {
         // Spawn an interactive claude session. spawnSync blocks until the user exits.
         const spawnResult = spawnSync(
           "claude",
-          ["--model", "claude-sonnet-5"],
+          ["--model", MODEL_IDS.sonnet],
           {
             stdio: "inherit",
             cwd: state.worktreePath,
@@ -2322,7 +2316,8 @@ export async function rerunNode(opts: {
     updatedAt: now,
     nodes: {
       ...state.nodes,
-      [nodeId]: { ...prevRest, ...updates },
+      // pinnedModelOf: the rerun executed under THIS build's pin — record it (same as runDag).
+      [nodeId]: { ...prevRest, ...pinnedModelOf(node), ...updates },
     },
   };
   // The node may have finished now: whatever the end-of-run sweep skipped ONLY because it

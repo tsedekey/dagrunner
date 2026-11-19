@@ -292,7 +292,7 @@ export const CORE_JS = String.raw`
     }).join('<br>') + '</dd>' : '';
     return '<dl class="kv">' +
       (d ? T('<dt>Command</dt><dd><code>{c}</code></dd>', { c: d.command }) : '') +
-      T('<dt>Model</dt><dd>{m}</dd>', { m: (n.model || (d && d.model) || '–') + (d && d.effort ? ' · effort ' + d.effort : '') }) +
+      T('<dt>Model</dt><dd>{m}</dd>', { m: (n.modelLabel ? n.modelLabel + (n.model && n.model !== n.modelLabel ? ' (' + n.model + ')' : '') : '–') + (n.effort ? ' · effort ' + n.effort : '') }) +
       (d ? T('<dt>Depends on</dt><dd>{x}</dd><dt>Produces</dt><dd>{p}</dd>', {
         x: (d.dependsOn.join(', ') || '–'), p: d.produces.join(', ') || '–' }) : '') +
       (d && d.gate ? T('<dt>Gate</dt><dd>up to {m} iterations</dd>', { m: d.gate.maxIterations }) : '') +
@@ -341,8 +341,7 @@ export const CORE_JS = String.raw`
     var isOpen = !!ctx.ui.open[id];
     var statusText = st === 'skipped' && n.skipReason ? SKIP_TEXT[n.skipReason] : STATUS[st];
     var bits = [];
-    var tier = (d && d.model) || n.model;
-    if (tier) bits.push(esc(tier) + (d && d.effort ? ' · ' + esc(d.effort) : ''));
+    if (n.modelLabel) bits.push(esc(n.modelLabel) + (n.effort ? ' · ' + esc(n.effort) : ''));
     var dur = '';
     if (st === 'running' && n.startedAt) dur = ticker(n.startedAt) + ' so far';
     else if (n.durationMs != null) dur = esc(fmtDur(n.durationMs)) + (vm.attempts.length > 1 ? ' last iteration only' : '');

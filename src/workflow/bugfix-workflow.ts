@@ -27,7 +27,7 @@ export const bugfixWorkflow: Workflow = {
       id: "implement",
       command: "/implement",
       model: "sonnet",
-      effort: "medium",
+      effort: "xhigh",
       // red.json is produced AND outcome-gated: produces runs first (a node that
       // wrote nothing is a contract violation), then the gate fails the node with
       // the precise `red = "not-reproduced"` error. implement therefore writes all
@@ -41,6 +41,7 @@ export const bugfixWorkflow: Workflow = {
       dependsOn: ["implement"],
       command: "/review",
       model: "opus",
+      effort: "xhigh",
       produces: ["findings.json"],
     },
     {
@@ -48,7 +49,7 @@ export const bugfixWorkflow: Workflow = {
       dependsOn: ["review"],
       command: "/fix",
       model: "sonnet",
-      effort: "medium",
+      effort: "xhigh",
       produces: ["summary.md"],
       gate: {
         maxIterations: 5,
@@ -64,6 +65,7 @@ export const bugfixWorkflow: Workflow = {
       dependsOn: ["fix"],
       command: "/pr",
       model: "haiku",
+      effort: "xhigh",
       produces: ["body.md"],
       // Pre-PR gate: pr only COMPOSES the body/meta in-session; push + draft-PR
       // creation happen in runPrPostProcess after this gate is approved, so the

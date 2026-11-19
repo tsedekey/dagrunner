@@ -13,6 +13,7 @@ import type { Node, Workflow, Ctx } from "./types.js";
 import type { NodeState, NodeStatus, RunState } from "./state.js";
 import { accrueSessionCost, writeState } from "./state.js";
 import type { NodeExecutor } from "../runtime/mock-executor.js";
+import { pinnedModelOf } from "./models.js";
 
 // ---------------------------------------------------------------------------
 // computeReadyNodes
@@ -439,9 +440,12 @@ export async function runDag(
 
     // Mark all batch nodes as running.
     for (const id of batch) {
+      const node = nodeMap.get(id);
       updateNode(id, {
         status: "running",
         startedAt: new Date().toISOString(),
+        // What this execution is pinned to, recorded before it runs (UI truth).
+        ...(node !== undefined ? pinnedModelOf(node) : {}),
       });
     }
     save();

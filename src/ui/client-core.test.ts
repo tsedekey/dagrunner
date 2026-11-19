@@ -55,7 +55,7 @@ test("safeHref: only http(s); javascript:/data: are dropped", () => {
 function hostileView(over: Record<string, unknown> = {}): Record<string, any> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const node = (status: string, extra: Record<string, unknown> = {}) => ({
     status, iteration: 1, startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:01:00.000Z", durationMs: 60000, cost: 1.5,
-    attempts: [], gateHistory: [], model: X, sessionId: X, error: X, skipReason: null, artifacts: [],
+    attempts: [], gateHistory: [], model: X, modelLabel: X, effort: X, sessionId: X, error: X, skipReason: null, artifacts: [],
     files: [{ name: X, path: X, registered: true, bookkeeping: false, size: 1, mtime: null }], ...extra,
   });
   return {
@@ -200,4 +200,26 @@ test("run chips sort by the run's own updatedAt, newest first; unreadable entrie
     { runId: "mid", updatedAt: "2026-02-01T00:00:00.000Z" },
   ]);
   assert.equal(sorted.map((r: { runId: string }) => r.runId).join(), "new,mid,old,bad1,bad2");
+});
+
+test("row shows the model NUMBER and the effort ('Sonnet 5.5 · xhigh'), never the bare tier; details spell out the id", () => {
+  const n = { status: "done", iteration: 0, attempts: [], gateHistory: [], files: [], cost: 1, model: "claude-sonnet-5-5", modelLabel: "Sonnet 5.5", effort: "xhigh" };
+  const view = hostileView({ nodeOrder: ["n"], defs: { n: { command: "/n", model: "sonnet", effort: "xhigh", dependsOn: [], produces: [], optional: false, hasWhen: false, gate: null } }, nodes: { n }, gate: null });
+  const ctx = (open: boolean) => ({ ui: { open: { n: open }, tab: { n: "details" }, file: {}, gateHistoryOpen: false }, art: () => null, output: () => ({ items: [], loaded: true }) });
+  const closed = D.rowHtml(view, "n", ctx(false)) as string;
+  assert.match(closed, /<span>Sonnet 5\.5 · xhigh<\/span>/);
+  assert.doesNotMatch(closed, />sonnet[ ·<]/, "the bare tier alias must not be what the row shows");
+  const open = D.rowHtml(view, "n", ctx(true)) as string;
+  assert.match(open, /<dt>Model<\/dt><dd>Sonnet 5\.5 \(claude-sonnet-5-5\) · effort xhigh<\/dd>/);
+});
+
+test("row: a started node with no recorded effort shows the model alone; an unpinned node shows no model bit", () => {
+  const base = { status: "done", iteration: 0, attempts: [], gateHistory: [], files: [], cost: 1 };
+  const view = hostileView({
+    nodeOrder: ["a", "b"], defs: {}, gate: null,
+    nodes: { a: { ...base, model: "claude-sonnet-5", modelLabel: "Sonnet 5", effort: null }, b: { ...base, model: null, modelLabel: null, effort: null } },
+  });
+  const ctx = { ui: { open: {}, tab: {}, file: {}, gateHistoryOpen: false }, art: () => null, output: () => ({ items: [], loaded: true }) };
+  assert.match(D.rowHtml(view, "a", ctx) as string, /<span>Sonnet 5<\/span>/);
+  assert.doesNotMatch(D.rowHtml(view, "b", ctx) as string, /Sonnet|Opus|Haiku/);
 });

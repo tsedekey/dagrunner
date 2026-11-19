@@ -46,7 +46,7 @@ Phase 3 is LOCAL siblings (/seed-data + ci-babysit; pr-triage was the third unti
 [approved plan in inbox — authored upstream, e.g. in a Copilot planning session]
    [PREFLIGHT] (not a node; runs before the graph)
         |
-  implement (sonnet, medium)  — reads <runDir>/plan/plan.md (the plan IS the guide).
+  implement (Sonnet 5.5, xhigh) — reads <runDir>/plan/plan.md (the plan IS the guide).
                         PROVES RED FIRST: runs the plan's reproducing test (bugfix) or writes the failing
                         test the acceptance criteria imply (feature), watches it fail for the right reason,
                         implements, reruns GREEN; writes red-evidence.md + red.json.
@@ -54,14 +54,14 @@ Phase 3 is LOCAL siblings (/seed-data + ci-babysit; pr-triage was the third unti
                         no "continue and flag") and review never starts. If RED is proven but the plan's
                         assumptions differ, implement continues and adds "## Concerns / plan challenges"
                         to its summary.md.
-  review (static node):
+  review (static node, Opus 5.5, xhigh):
      - diff-triage first step (haiku): read diff -> touches_* flags
      - fan-out selected reviewer subagents (read-only, isolated context)
      - synthesize
      - adversarial verifier ONLY if findings count > N (default 3)
         |  -> review/findings.json
-  fix (consumes findings, mutates worktree, self-verifies)  ★ FIRST GATE (the "fix gate"): accept/reject fixes
-  pr (haiku)   ★ PRE-PR GATE (the "pr gate") -> composes the PR body; the push / draft-PR happen outside the
+  fix (Sonnet 5.5, xhigh; consumes findings, mutates worktree, self-verifies)  ★ FIRST GATE (the "fix gate"): accept/reject fixes
+  pr (Haiku 5.5, xhigh)   ★ PRE-PR GATE (the "pr gate") -> composes the PR body; the push / draft-PR happen outside the
                               agent's session after the gate is approved (see §3g, §6)
                               [TERMINAL — run ends here]
                               Each node may write reflections.md; the SessionEnd hook captures it to store
@@ -100,7 +100,7 @@ Reviewer selection (from diff-triage): correctness + test-adequacy always; api-s
 [Bug fix plan in inbox — YAML frontmatter: base_branch, severity, issue URL]
    [PREFLIGHT] (same as feature)
         |
-  implement (sonnet, medium) — reuses /implement (reads <runDir>/plan/plan.md)
+  implement (Sonnet 5.5, xhigh) — reuses /implement (reads <runDir>/plan/plan.md)
                             → runs the plan's reproducing test/validation command and confirms it FAILS
                               for the reported symptom (no named test: writes the smallest one that
                               demonstrates it); implements; reruns GREEN; red-evidence.md + red.json.
@@ -109,8 +109,8 @@ Reviewer selection (from diff-triage): correctness + test-adequacy always; api-s
                               RED proven but root cause / change surface differ from the plan ->
                               continues, with "## Concerns / plan challenges" in summary.md.
   review    (same as feature — reuses /review + FINDINGS_SCHEMA)
-  fix       (sonnet, medium) ★ FIRST GATE: accept/reject fixes
-  pr        (haiku)     ★ PRE-PR GATE — reuses /pr command
+  fix       (Sonnet 5.5, xhigh) ★ FIRST GATE: accept/reject fixes
+  pr        (Haiku 5.5, xhigh) ★ PRE-PR GATE — reuses /pr command
                             [TERMINAL — run ends here]
 ```
 
@@ -796,7 +796,7 @@ node, once terminal-adjacent in parallel with `pr`, is itself removed — see §
 
 ## 9. Cost & model tiering
 
-Per-node tiering in the validated workflow-def (load-time model-string validation). implement sonnet (effort medium); review opus (diff-triage haiku); reviewers mixed (correctness/distributed-systems/performance unpinned; test-adequacy/api-stability/migration-safety sonnet); adversarial verifier strong tier; fix sonnet; verify sonnet; pr haiku. Budget: per-node `maxBudget` is passed to the SDK per session (`maxBudgetUsd`); the run-level `--max-budget-usd` CLI flag is parsed but NOT enforced anywhere today (nothing compares node costs against it). Cost capture: SDK `total_cost_usd` (cumulative per session — see below); `dagrun status` shows the per-node and total cost.
+Per-node tiering in the validated workflow-def (load-time model-string validation). implement sonnet (5.5, effort xhigh); review opus (5.5, effort xhigh; diff-triage haiku); reviewers mixed (correctness/distributed-systems/performance unpinned; test-adequacy/api-stability/migration-safety sonnet); adversarial verifier strong tier; fix sonnet (5.5, xhigh); verify sonnet; pr haiku (5.5, xhigh). The tier→id table is the single `MODEL_IDS` in `src/core/models.ts` (haiku `claude-haiku-5-5`, sonnet `claude-sonnet-5-5`, opus `claude-opus-5-5`); the UI shows `<Family> <version> · <effort>` per node (`Sonnet 5.5 · xhigh`) from what state.json recorded when the node STARTED (`NodeState.model`/`effort`, written by `runDag` via `pinnedModelOf`), the current workflow's plan before it starts. Budget: per-node `maxBudget` is passed to the SDK per session (`maxBudgetUsd`); the run-level `--max-budget-usd` CLI flag is parsed but NOT enforced anywhere today (nothing compares node costs against it). Cost capture: SDK `total_cost_usd` (cumulative per session — see below); `dagrun status` shows the per-node and total cost.
 
 **Cost semantics (what `cost` means — and why it is not a running sum).** The SDK's `result.total_cost_usd` (and `modelUsage`) is CUMULATIVE for a session; a gate reject/amend resumes the SAME `sessionId` (`options.resume`), so each round reports a bigger total than the last (real run `51496-1`, `fix`: 3.82 → 6.49 → 12.14 → 13.23). `NodeState.cost` is therefore the sum, over DISTINCT sessions that executed the node, of each session's LATEST cumulative figure — `accrueSessionCost` (`core/state.ts`): an execution that resumed its own session (`result.sessionId === ctx.sessionId`) REPLACES that session's contribution, anything else (fresh start, `dagrun rerun`, an amend reset that dropped `sessionId`) ADDS. The only extra state is `NodeState.priorSessionsCost` (what the OTHER sessions contributed), so no history is replayed. `attempts[].cost` is the delta each attempt added, so `sum(attempts) == node.cost`. Every writer goes through this one function (`runDag` done + gate paths, `rerunNode`); consumers (`dagrun status`, report, `status --json`, the UI snapshot/discover totals, `node.finished` events) only ever sum `node.cost` across nodes. `friction.jsonl` `costUsd` is deliberately left as the raw per-session cumulative truth — never sum its entries; take the latest per `sessionId`. Legacy `state.json` (no `priorSessionsCost`) is not rewritten; on a resume it is treated as a single session (base 0), which corrects the inflated figure on the next round. Executions that end `failed` do not accrue (their spend is only in `friction.jsonl`). The run-level `--max-budget-usd` flag is parsed but not enforced anywhere (nothing reads node costs against it); per-node `maxBudget` is handed to the SDK per session.
 
@@ -806,7 +806,7 @@ Per-node tiering in the validated workflow-def (load-time model-string validatio
 
 **Declared deliverables + the pre-PR advisory (v0.1.72).** `pr` stages only paths in `implement/deliverables.txt` ∪ `fix/deliverables.txt` (§ worktree hygiene; never `git add -A`). `fix.md` now carries the same contract `implement.md` has — write/extend `fix/deliverables.txt` with every path added or changed (running union across gate rounds) and verify it against `git` before finishing — because an undeclared fix-added test file was silently left out of the first commit in run `51496-1` and cost an extra gate round. Mechanical backstop (`core/deliverables.ts`, wired into `buildGateBrief` for the `pr` gate only): the brief gains `validation` entries `pr/deliverables-unlisted` (changed paths not in the union — each named) and `pr/deliverables-unchanged` (manifest paths with no change), or one `pr/deliverables-manifest` ok entry. "Changed" is what `changes.diff` shows (diff vs the merge-base of the base branch + untracked non-ignored files; `target/` and `node_modules` excluded; skip-worktree `.tool-versions` is already invisible to `git diff <tree>`). It is an ADVISORY by design: validation entries never block a decision and are not in the revision hash, because unrelated pre-existing dirt can be legitimate. No manifests at all (legacy/mocked runs) → no entries; an uncomputable comparison (no base ref) is a visible failed entry, never a silent pass.
 
-**Effort tuning (orthogonal to model tier):** `Node.effort?: EffortLevel` (`"low" | "medium" | "high" | "xhigh" | "max"`, `src/core/types.ts`) passes through to the SDK's `Options.effort`, validated at load time exactly like `model` (`workflow.ts`, same "typed at load" pattern — a bad value is a load error, never a silent runtime default). Omitted = the SDK's own model-specific default (on Sonnet 5 this is `"high"` with adaptive thinking on, per the SDK's `sdk.d.ts`). `implement` and `fix` in both `feature-workflow.ts` and `bugfix-workflow.ts` pin `effort: "medium"` — real burn-instrumentation evidence (run `54177-1`) showed these two `claude-sonnet-5` nodes as the run's dominant cost (`implement` $38.37, `fix` $5.82), and neither had ever deliberately set `thinking`/`effort`; per Sonnet 5's own migration documentation, `"medium"` is comparable in intelligence to the prior generation's `"high"`, making it a documented, low-risk step down rather than a guess. `review`/`pr` (and the since-removed `verify`/`define`/`reproduce`) were deliberately excluded from this first cut — see DECISIONS.md § effort-tuning-implement-fix for the full rationale and why full `thinking: disabled` was rejected. The per-node option mapping (model/allowedTools/maxBudget/outputSchema/effort) lives in the pure, unit-tested `applyNodeOptions` (`sdk-runner.ts`), extracted alongside `buildBaseQueryOptions` so it's testable without mocking the SDK's `query()`.
+**Effort tuning (orthogonal to model tier):** `Node.effort?: EffortLevel` (`"low" | "medium" | "high" | "xhigh" | "max"`, `src/core/types.ts`) passes through to the SDK's `Options.effort`, validated at load time exactly like `model` (`workflow.ts`, same "typed at load" pattern — a bad value is a load error, never a silent runtime default). Omitted = the SDK's own model-specific default (`"high"` on Sonnet 5.5, `"medium"` on Opus 5.5 and Haiku 5.5 — per-model, silent). Every node of both shipped workflows therefore pins `effort: "xhigh"` explicitly (all three 5.5 models support it; no silent downgrade), so the level that runs is the level the UI shows. This reverses the earlier `"medium"` pin on `implement`/`fix` (run `54177-1` cost evidence) — see DECISIONS.md § models-5-5-xhigh-visible-in-ui and the older § effort-tuning-implement-fix for the original rationale. The per-node option mapping (model/allowedTools/maxBudget/outputSchema/effort) lives in the pure, unit-tested `applyNodeOptions` (`sdk-runner.ts`), extracted alongside `buildBaseQueryOptions` so it's testable without mocking the SDK's `query()`.
 
 **Burn capture (per-node `burn.json`, Deliverable 1 of the Burn Monitor):** the SDK's terminal `result` message carries `modelUsage: Record<string, ModelUsage>` (per-model input/output/cache-read/cache-creation tokens + cost, free alongside `total_cost_usd`) — dagrunner previously discarded this, keeping only the aggregate cost. `sdk-runner.ts` now captures it at the same single write-site as `friction.jsonl` (right after the SDK message loop, before all early returns — failed/awaiting-gate/done all pass through it) and writes `$DAGRUN_ARTIFACTS/burn.json` via the pure, unit-tested `buildBurn()` (`src/runtime/burn.ts`). `friction.jsonl` gains an additive `modelUsage` field (existing `costUsd` consumers — `cli.ts`, `report.ts` — are unaffected; they treat friction lines as opaque strings). **This cannot be captured from the SessionEnd hook** — `.claude/hooks/session-end.sh`'s payload is `{session_id, transcript_path, cwd, hook_event_name, reason}` only, no cost/usage fields; the SDK result message is the only carrier, and `sdk-runner.ts` is the only place that sees it.
 

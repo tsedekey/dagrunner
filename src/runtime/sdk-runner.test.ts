@@ -158,12 +158,12 @@ test("applyNodeOptions: allowedTools/maxBudget/outputSchema still pass through u
   });
 });
 
-test("applyNodeOptions: model tiers still map to pinned model ids", () => {
+test("applyNodeOptions: model tiers map to the pinned 5.5 model ids", () => {
   const sonnet = applyNodeOptions(
     buildBaseQueryOptions("/tmp/dagrunner-test-worktree", false),
     baseNode({ model: "sonnet" }),
   );
-  assert.equal(sonnet.model, "claude-sonnet-5");
+  assert.equal(sonnet.model, "claude-sonnet-5-5");
 
   const opus = applyNodeOptions(
     buildBaseQueryOptions("/tmp/dagrunner-test-worktree", false),

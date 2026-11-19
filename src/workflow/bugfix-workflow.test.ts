@@ -129,20 +129,19 @@ test("bugfixWorkflow: implement and fix have formatCommand", () => {
 });
 
 // ---------------------------------------------------------------------------
-// implement/fix effort — pinned to "medium" (see DECISIONS.md
-// § effort-tuning-implement-fix)
+// model + effort — every node pins a 5.5 model at "xhigh" (see DECISIONS.md
+// § models-5-5-xhigh-visible-in-ui)
 // ---------------------------------------------------------------------------
 
-test("bugfixWorkflow: implement and fix pin effort to 'medium'", () => {
-  for (const nodeId of ["implement", "fix"] as const) {
-    const node = bugfixWorkflow.nodes.find((n) => n.id === nodeId);
-    assert.ok(node !== undefined, `${nodeId} node must exist`);
-    assert.equal(
-      node.effort,
-      "medium",
-      `${nodeId} must pin effort to "medium"`,
-    );
+test("bugfixWorkflow: every node pins effort to 'xhigh' (no node inherits a silent per-model SDK default)", () => {
+  for (const node of bugfixWorkflow.nodes) {
+    assert.equal(node.effort, "xhigh", `${node.id} must pin effort to "xhigh"`);
   }
+});
+
+test("bugfixWorkflow: node → model tier is implement=sonnet, review=opus, fix=sonnet, pr=haiku", () => {
+  const tiers = Object.fromEntries(bugfixWorkflow.nodes.map((n) => [n.id, n.model]));
+  assert.deepEqual(tiers, { implement: "sonnet", review: "opus", fix: "sonnet", pr: "haiku" });
 });
 
 // digest node removed (DECISIONS.md § digest-removed-folded-into-companion) —

@@ -35,7 +35,8 @@ import type {
   RunStatus,
 } from "../core/state.js";
 import type { GateBrief } from "../core/gate.js";
-import type { Node, Workflow } from "../core/types.js";
+import type { ModelTier, Node, Workflow } from "../core/types.js";
+import { MODEL_IDS, modelLabel } from "../core/models.js";
 import { featureWorkflow } from "../workflow/feature-workflow.js";
 import { bugfixWorkflow } from "../workflow/bugfix-workflow.js";
 
@@ -110,7 +111,12 @@ export type RunSnapshot = Omit<StatusJson, "nodes"> & {
     string,
     StatusJson["nodes"][string] & {
       gateHistory: GateHistoryEntry[];
+      /** Resolved model id to show (see `resolveNodeModel`), e.g. `claude-sonnet-5-5`; null = unpinned/unknown. */
       model: string | null;
+      /** Human label for `model`, e.g. `Sonnet 5.5`; null when `model` is null. */
+      modelLabel: string | null;
+      /** Reasoning-effort level to show (see `resolveNodeModel`); null = not recorded / unpinned. */
+      effort: string | null;
       sessionId: string | null;
       error: string | null;
       skipReason: SkipReason | null;
@@ -152,6 +158,33 @@ function defOf(n: Node): NodeDef {
             amendTargets: n.gate.amendTargets ?? [],
           }
         : null,
+  };
+}
+
+/**
+ * Which model + effort the UI shows for a node. A node that has STARTED shows
+ * what state.json recorded when it started (what actually ran — a run created
+ * or resumed on another build keeps its own history; a field never recorded,
+ * e.g. effort on a run started before it existed, stays null rather than being
+ * guessed from today's workflow). A node that has not started shows the
+ * current workflow's plan; a legacy node the workflow no longer defines shows
+ * whatever state.json holds.
+ */
+export function resolveNodeModel(
+  ns: { model?: string; effort?: string; startedAt?: string } | undefined,
+  def: NodeDef | undefined,
+): { model: string | null; modelLabel: string | null; effort: string | null } {
+  const planned = ns?.startedAt === undefined && def !== undefined;
+  const model = planned
+    ? def.model === null
+      ? null
+      : (MODEL_IDS[def.model as ModelTier] ?? def.model)
+    : (ns?.model ?? null);
+  const effort = planned ? def.effort : (ns?.effort ?? null);
+  return {
+    model,
+    modelLabel: model === null ? null : modelLabel(model),
+    effort,
   };
 }
 
@@ -258,7 +291,7 @@ export function buildRunSnapshot(homeDir: string, runId: string): RunSnapshot {
         artifacts: [],
         attempts: [],
         gateHistory: [],
-        model: null,
+        ...resolveNodeModel(undefined, defs[id]),
         sessionId: null,
         error: null,
         skipReason: null,
@@ -269,7 +302,7 @@ export function buildRunSnapshot(homeDir: string, runId: string): RunSnapshot {
     nodes[id] = {
       ...entry,
       gateHistory: ns.gateHistory,
-      model: ns.model ?? null,
+      ...resolveNodeModel(ns, defs[id]),
       sessionId: ns.sessionId ?? null,
       error: ns.error ?? null,
       skipReason:

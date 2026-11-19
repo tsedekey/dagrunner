@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
-import { buildRunSnapshot } from "./run-snapshot.js";
+import { buildRunSnapshot, resolveNodeModel, type NodeDef } from "./run-snapshot.js";
 import type { RunState } from "../core/state.js";
 import { bugfixWorkflow } from "../workflow/bugfix-workflow.js";
 import { featureWorkflow } from "../workflow/feature-workflow.js";
@@ -294,4 +294,46 @@ test("OLD RUN (pre-removal state.json with done reproduce + verify nodes, a fix 
   assert.equal(snap.nodes["reproduce"]?.status, "done", "a pre-plan-is-the-guide run keeps its done reproduce node visible");
   assert.equal(snap.defs["reproduce"], undefined);
   assert.doesNotThrow(() => JSON.stringify(snap));
+});
+
+// ---------------------------------------------------------------------------
+// Model + effort shown per node
+// ---------------------------------------------------------------------------
+
+const DEF: NodeDef = {
+  command: "/x", model: "sonnet", effort: "xhigh", dependsOn: [], produces: [], optional: false, hasWhen: false, gate: null,
+};
+
+test("resolveNodeModel: a node that has not started shows the CURRENT workflow's plan, ignoring a stale planned id in state", () => {
+  const r = resolveNodeModel({ model: "claude-sonnet-5" }, DEF);
+  assert.deepEqual(r, { model: "claude-sonnet-5-5", modelLabel: "Sonnet 5.5", effort: "xhigh" });
+});
+
+test("resolveNodeModel: a started node shows what state recorded; a never-recorded effort stays null (no guess from today's workflow)", () => {
+  const r = resolveNodeModel({ model: "claude-sonnet-5", startedAt: "2026-01-01T00:00:00.000Z" }, DEF);
+  assert.deepEqual(r, { model: "claude-sonnet-5", modelLabel: "Sonnet 5", effort: null });
+  const r2 = resolveNodeModel({ model: "claude-opus-5-5", effort: "xhigh", startedAt: "2026-01-01T00:00:00.000Z" }, DEF);
+  assert.deepEqual(r2, { model: "claude-opus-5-5", modelLabel: "Opus 5.5", effort: "xhigh" });
+});
+
+test("resolveNodeModel: unpinned and legacy nodes degrade to null / state's own values", () => {
+  assert.deepEqual(resolveNodeModel(undefined, { ...DEF, model: null, effort: null }), { model: null, modelLabel: null, effort: null });
+  assert.deepEqual(resolveNodeModel({ model: "claude-haiku-4-5-20251001" }, undefined), { model: "claude-haiku-4-5-20251001", modelLabel: "Haiku 4.5", effort: null });
+});
+
+test("snapshot: a run mid-flight across a model change — started implement keeps its recorded old model, pending fix/pr show the new plan", () => {
+  const { home } = setup("feature", {
+    nodes: {
+      implement: { status: "running", startedAt: "2026-01-01T00:00:00.000Z", artifacts: [], iteration: 0, cost: 0, gateHistory: [], model: "claude-sonnet-5" },
+      review: { status: "pending", artifacts: [], iteration: 0, cost: 0, gateHistory: [], model: "claude-opus-5-5" },
+      fix: { status: "pending", artifacts: [], iteration: 0, cost: 0, gateHistory: [], model: "claude-sonnet-5" },
+      pr: { status: "pending", artifacts: [], iteration: 0, cost: 0, gateHistory: [], model: "claude-haiku-5-5" },
+    },
+  });
+  const n = buildRunSnapshot(home, "9-1").nodes;
+  assert.deepEqual([n["implement"]?.modelLabel, n["implement"]?.effort], ["Sonnet 5", null]);
+  assert.deepEqual([n["review"]?.modelLabel, n["review"]?.effort], ["Opus 5.5", "xhigh"]);
+  assert.deepEqual([n["fix"]?.modelLabel, n["fix"]?.effort], ["Sonnet 5.5", "xhigh"]);
+  assert.deepEqual([n["pr"]?.modelLabel, n["pr"]?.effort], ["Haiku 5.5", "xhigh"]);
+  assert.equal(n["fix"]?.model, "claude-sonnet-5-5");
 });

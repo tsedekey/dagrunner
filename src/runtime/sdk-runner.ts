@@ -28,6 +28,7 @@ import type {
   ExecutionCtx,
 } from "./mock-executor.js";
 import type { Node } from "../core/types.js";
+import { MODEL_IDS } from "../core/models.js";
 import type { DagrunnerConfig } from "../config/xdg.js";
 import { applyNodeEnv, buildNodeEnv } from "./launcher.js";
 import { readWorkProfileMcpServers } from "../config/settings-seed.js";
@@ -138,12 +139,8 @@ export function buildBaseQueryOptions(
  * value is defined — never `key: undefined`.
  */
 export function applyNodeOptions(options: Options, node: Node): Options {
-  if (node.model === "haiku") {
-    options.model = "claude-haiku-5-5";
-  } else if (node.model === "sonnet") {
-    options.model = "claude-sonnet-5";
-  } else if (node.model === "opus") {
-    options.model = "claude-opus-5-5";
+  if (node.model !== undefined) {
+    options.model = MODEL_IDS[node.model];
   }
   // else: omit model → SDK default (unpinned)
 
