@@ -350,9 +350,9 @@ test("featureWorkflow: every node pins effort to 'xhigh' (no node inherits a sil
   }
 });
 
-test("featureWorkflow: node → model tier is implement=sonnet, review=opus, fix=sonnet, pr=haiku", () => {
+test("featureWorkflow: node → model tier is implement=sonnet, review=opus, fix=sonnet, pr=sonnet", () => {
   const tiers = Object.fromEntries(featureWorkflow.nodes.map((n) => [n.id, n.model]));
-  assert.deepEqual(tiers, { implement: "sonnet", review: "opus", fix: "sonnet", pr: "haiku" });
+  assert.deepEqual(tiers, { implement: "sonnet", review: "opus", fix: "sonnet", pr: "sonnet" });
 });
 
 test("featureWorkflow: all dependsOn references point to known nodes", () => {
@@ -416,11 +416,11 @@ test("featureWorkflow: every gate returns to the companion; pr is a pre-PR gate 
   );
 });
 
-test("featureWorkflow: pr uses haiku model and depends on fix only", () => {
+test("featureWorkflow: pr uses sonnet model and depends on fix only", () => {
   const node = featureWorkflow.nodes.find((n) => n.id === "pr");
   assert.ok(node !== undefined);
   assert.deepEqual(node.dependsOn, ["fix"]);
-  assert.equal(node.model, "haiku");
+  assert.equal(node.model, "sonnet");
 });
 
 // digest node removed (DECISIONS.md § digest-removed-folded-into-companion) —

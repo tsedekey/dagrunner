@@ -101,10 +101,10 @@ test("bugfixWorkflow: pr depends on fix only", () => {
   assert.deepEqual(node.dependsOn, ["fix"]);
 });
 
-test("bugfixWorkflow: pr uses haiku model", () => {
+test("bugfixWorkflow: pr uses sonnet model", () => {
   const node = bugfixWorkflow.nodes.find((n) => n.id === "pr");
   assert.ok(node !== undefined);
-  assert.equal(node.model, "haiku");
+  assert.equal(node.model, "sonnet");
 });
 
 test("bugfixWorkflow: fix has revisionInstruction", () => {
@@ -139,9 +139,9 @@ test("bugfixWorkflow: every node pins effort to 'xhigh' (no node inherits a sile
   }
 });
 
-test("bugfixWorkflow: node → model tier is implement=sonnet, review=opus, fix=sonnet, pr=haiku", () => {
+test("bugfixWorkflow: node → model tier is implement=sonnet, review=opus, fix=sonnet, pr=sonnet", () => {
   const tiers = Object.fromEntries(bugfixWorkflow.nodes.map((n) => [n.id, n.model]));
-  assert.deepEqual(tiers, { implement: "sonnet", review: "opus", fix: "sonnet", pr: "haiku" });
+  assert.deepEqual(tiers, { implement: "sonnet", review: "opus", fix: "sonnet", pr: "sonnet" });
 });
 
 // digest node removed (DECISIONS.md § digest-removed-folded-into-companion) —

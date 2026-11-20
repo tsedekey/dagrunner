@@ -334,6 +334,9 @@ test("snapshot: a run mid-flight across a model change — started implement kee
   assert.deepEqual([n["implement"]?.modelLabel, n["implement"]?.effort], ["Sonnet 5", null]);
   assert.deepEqual([n["review"]?.modelLabel, n["review"]?.effort], ["Opus 5.5", "xhigh"]);
   assert.deepEqual([n["fix"]?.modelLabel, n["fix"]?.effort], ["Sonnet 5.5", "xhigh"]);
-  assert.deepEqual([n["pr"]?.modelLabel, n["pr"]?.effort], ["Haiku 5.5", "xhigh"]);
+  // pr was created (state.json) while it was planned as haiku; it has not started, so the
+  // current plan (sonnet 5.5) wins over the stale recorded id.
+  assert.deepEqual([n["pr"]?.modelLabel, n["pr"]?.effort], ["Sonnet 5.5", "xhigh"]);
+  assert.equal(n["pr"]?.model, "claude-sonnet-5-5");
   assert.equal(n["fix"]?.model, "claude-sonnet-5-5");
 });

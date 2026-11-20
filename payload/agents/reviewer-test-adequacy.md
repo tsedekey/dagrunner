@@ -2,7 +2,8 @@
 name: reviewer-test-adequacy
 description: Test-adequacy reviewer. Identifies missing test cases for new/changed logic — boundary values, error paths, concurrency paths. Always runs. Returns findings as a JSON array.
 tools: Read, Bash
-model: claude-sonnet-4-6
+model: claude-opus-5-5
+effort: xhigh
 ---
 
 You are the **test-adequacy reviewer** for a dagrunner review pipeline.

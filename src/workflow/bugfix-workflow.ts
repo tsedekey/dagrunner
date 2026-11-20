@@ -64,7 +64,7 @@ export const bugfixWorkflow: Workflow = {
       id: "pr",
       dependsOn: ["fix"],
       command: "/pr",
-      model: "haiku",
+      model: "sonnet",
       effort: "xhigh",
       produces: ["body.md"],
       // Pre-PR gate: pr only COMPOSES the body/meta in-session; push + draft-PR
