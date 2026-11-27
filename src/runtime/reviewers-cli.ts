@@ -107,6 +107,29 @@ function mergeBase(exec: Exec, wt: string, base: string): string {
   throw new Error(`cannot compute a diff base for base_branch "${base}" — ${tried.join("; ")}`);
 }
 
+/**
+ * A note when the clone is shallow: familiarity then only sees the history that exists, so a
+ * missing Expert may be a missing-history artefact (run 70863-1: a clone starting 2026-10-14
+ * scored against a 12-month window). A diagnostic only: a failing check adds no note. Never
+ * deepens the clone — that would mutate the developer's checkout.
+ */
+function shallowNote(exec: Exec, wt: string, months: number): string | null {
+  try {
+    if (exec("git", ["-C", wt, "rev-parse", "--is-shallow-repository"]).trim() !== "true") return null;
+    const oldest = exec("git", ["-C", wt, "log", "--max-parents=0", "--format=%cs"])
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "")
+      .sort()[0];
+    return (
+      `The clone is shallow${oldest !== undefined ? `: its history starts at ${oldest}` : ""}, so familiarity only covers that window instead of ${String(months)} months — ` +
+      `"no Expert" may reflect missing history, not the team.`
+    );
+  } catch {
+    return null;
+  }
+}
+
 type Familiarity = {
   /** login (lower-case) → number of changed files that login committed to */
   files: Map<string, number>;
@@ -316,6 +339,8 @@ export function suggestReviewers(args: {
           ...l,
         };
       });
+      const shallow = shallowNote(exec, wt, config.familiarityMonths);
+      if (shallow !== null) notes.push(shallow);
       if (fam.unresolvedEmails > 0) {
         notes.push(
           `${String(fam.unresolvedEmails)} commit email(s) on the changed paths could not be mapped to a GitHub login` +

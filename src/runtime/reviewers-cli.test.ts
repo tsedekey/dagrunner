@@ -27,6 +27,10 @@ type Fixture = {
   /** login → [pending, reviewed, pair-a, pair-b] */
   counts?: Record<string, [number, number, number, number]>;
   graphqlFails?: boolean;
+  /** A shallow clone whose oldest commit has this date (YYYY-MM-DD). */
+  shallowSince?: string;
+  /** `git rev-parse --is-shallow-repository` itself fails. */
+  shallowCheckFails?: boolean;
 };
 
 function setup(fx: Fixture): { runDir: string; exec: Exec; calls: string[] } {
@@ -51,6 +55,11 @@ function setup(fx: Fixture): { runDir: string; exec: Exec; calls: string[] } {
     calls.push(line);
     if (file === "git") {
       if (args.includes("merge-base")) return "BASESHA\n";
+      if (args.includes("--is-shallow-repository")) {
+        if (fx.shallowCheckFails === true) throw new Error("git: not a git repository");
+        return fx.shallowSince !== undefined ? "true\n" : "false\n";
+      }
+      if (args.includes("--max-parents=0")) return `${fx.shallowSince ?? "2020-01-01"}\n`;
       if (args.includes("diff")) return (fx.changed ?? []).join("\0") + "\0";
       if (args.includes("log")) {
         return commits
@@ -249,4 +258,35 @@ test("pair history is gathered in both directions", () => {
   suggestReviewers({ runDir, config: cfg(), exec });
   const alice = read(runDir).candidates.find((c) => c.login === "alice");
   assert.equal(alice?.pair, 3);
+});
+
+const SHALLOW_FX: Fixture = {
+  author: "me",
+  teams: { "core-features-alpha-be": ["me", "alice", "bob"] },
+  changed: ["zeebe/a/A.java"],
+  commits: [],
+};
+
+test("shallow clone: a note names the date the history starts and says 'no Expert' may reflect missing history", () => {
+  const { runDir, exec } = setup({ ...SHALLOW_FX, shallowSince: "2026-10-14" });
+  const r = suggestReviewers({ runDir, config: cfg(), exec, now: new Date("2026-11-27T00:00:00Z") });
+  assert.equal(r.exitCode, 0);
+  const j = read(runDir);
+  const note = j.notes.find((n) => /shallow/i.test(n));
+  assert.ok(note, `expected a shallow note, got: ${JSON.stringify(j.notes)}`);
+  assert.match(note as string, /2026-10-14/);
+  assert.match(note as string, /12 months/);
+  assert.match(note as string, /missing history/);
+  assert.match(r.md, /shallow/i, "the note reaches reviewers.md");
+});
+
+test("full clone: no shallow note; a failing shallow check is not fatal and adds no note", () => {
+  const full = setup({ ...SHALLOW_FX });
+  suggestReviewers({ runDir: full.runDir, config: cfg(), exec: full.exec, now: new Date("2026-11-27T00:00:00Z") });
+  assert.ok(!read(full.runDir).notes.some((n) => /shallow/i.test(n)));
+
+  const broken = setup({ ...SHALLOW_FX, shallowCheckFails: true });
+  const r = suggestReviewers({ runDir: broken.runDir, config: cfg(), exec: broken.exec, now: new Date("2026-11-27T00:00:00Z") });
+  assert.equal(r.exitCode, 0, "the diagnostic note must never fail the suggestion");
+  assert.ok(!read(broken.runDir).notes.some((n) => /shallow/i.test(n)));
 });
