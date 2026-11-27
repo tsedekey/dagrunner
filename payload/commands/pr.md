@@ -61,31 +61,29 @@ written.
 
 ## Step 2 — Compose the PR body
 
-Follow the Camunda PR template exactly:
+Start from the repository's **current** pull request template — never from a copy in this prompt or
+from memory. Read it with the Read tool, at the literal path:
 
-```bash
-# <artifactsDir> expands inline here — never write to <runDir>
-cat > "<artifactsDir>/body.md" << 'BODY'
-## Description
+`<worktree>/.github/pull_request_template.md`
 
-<2–4 sentences. What this PR does and why — goal and purpose only.
-Draw from plan.md and implement/summary.md. No bullet lists, no sub-headers,
-no review/fix recap.>
+If the file is missing or unreadable, stop and say so in your final output; write no body.
 
-## Checklist
+Then write `<artifactsDir>/body.md` (Write tool with the literal path; `runDir` is read-only) as that
+template with exactly these edits:
 
-<!--- Please delete options that are not relevant. -->
-
-- [ ] Enable backports when necessary (fex. [for bug fixes](https://github.com/camunda/camunda/blob/main/CONTRIBUTING.md#backporting-changes), [for CI changes](https://camunda.github.io/camunda/ci/#when-to-backport-ci-changes), or [for documentation changes](https://camunda.github.io/camunda/ci/#documentation-specific-backporting-monorepo-docs-folders)).
-- [ ] If this PR modifies the [C8 Orchestration Cluster E2E Test Suite](qa/c8-orchestration-cluster-e2e-test-suite), the relevant tests have been run via the [on-demand workflow](https://github.com/camunda/camunda/actions/workflows/c8-orchestration-cluster-e2e-tests-on-demand.yml) before requesting review. Any test failures are documented in the PR description and confirmed not to be regressions introduced by this PR.
-
-## Related issues
-
-closes #<issue number extracted from plan.md, or leave as "closes #" if not found>
-BODY
-```
-
-**Writing rules:** Maximum 4 sentences. Plain prose only. No file lists, no finding counts, no cost figures.
+- **Description:** replace the placeholder comment under the Description heading with 2–4 sentences
+  of plain prose: what this PR does and why — goal and purpose only. Draw from `plan.md` and
+  `implement/summary.md`. No bullet lists, no sub-headers, no file lists, finding counts or cost
+  figures, no review/fix recap.
+- **Checklist:** delete every option the diff plainly does not touch — for example an option about a
+  named test suite or folder the diff does not change. Decide from the real changed paths
+  (`git diff --name-only <base>...HEAD`, where `<base>` is the base branch named in `plan/plan.md`,
+  normally `main`). Keep the generic options (such as backporting) as unticked `- [ ]` boxes. Never
+  tick a box, never reword an option, never add one.
+- **Related issues:** write `closes #<number>` using the issue number from `plan/plan.md`. When you
+  found one, delete the "does not need a linked issue" opt-out option; when the plan has no issue
+  number, leave `closes #` and the opt-out unticked, and say so in your final output.
+- Keep every other heading and comment from the template exactly as it is.
 
 ## Step 3 — Write metadata
 
