@@ -191,6 +191,33 @@ export function buildRunEnvironmentBlock(
 }
 
 /**
+ * The fixed "Session rules" block appended after the run-environment block to
+ * EVERY node prompt — the one place the one-shot-session rules live (payload
+ * commands must not repeat them; a test enforces that).
+ *
+ * Why: a node is a single query() call. Ending a turn closes the session and
+ * Claude Code kills every background task (runs 54177-1, 154-1, 70863-1: the
+ * node wrote no artifacts and failed "produces contract violated"). The
+ * stop-background Stop hook is the structural guard; this block tells the model
+ * how to behave so the guard never has to fire. TaskOutput no longer exists —
+ * Monitor / Read of the task's output file is how a background task is awaited.
+ * The log-file command shape keeps Maven's own exit code visible: a pipe into
+ * tail or grep reports the pipe's status (run 70863-1 saw "exit code 0" from a
+ * build that had failed), and `echo "exit=$?"` is not allow-listed.
+ */
+export function buildSessionRulesBlock(ctx: ExecutionCtx): string {
+  const log = `${ctx.artifactsDir}/mvn.log`;
+  return [
+    "<session-rules>",
+    "This session is one-shot: when you end your turn it closes, nothing ever resumes it, and every background task is killed. A Stop hook refuses to let you end a turn while a background task runs.",
+    '- Run long commands in the foreground and set the Bash "timeout" parameter to 600000 (10 minutes, the maximum).',
+    "- If a task is running in the background anyway, wait for it in this same turn with Monitor, or Read its output file, until it finishes. Stop one you no longer need with TaskStop. Never end your turn expecting a notification; ScheduleWakeup is not available.",
+    `- Keep the real exit code visible. Send build and test output to a file and read it in a second call: \`./mvnw <goal> -q > ${log} 2>&1\`, then \`tail -n 80 ${log}\`. Never pipe a build or test command into tail or grep: the pipe hides a failed build as success.`,
+    "</session-rules>",
+  ].join("\n");
+}
+
+/**
  * Assemble the prompt for one node execution.
  *   first run:   `<command> <run-environment block>` — the block rides as the
  *                slash command's arguments (single space after the command so
@@ -205,7 +232,7 @@ export function buildNodePrompt(
   ctx: ExecutionCtx,
   worktreePath: string,
 ): string {
-  const env = buildRunEnvironmentBlock(ctx, worktreePath);
+  const env = `${buildRunEnvironmentBlock(ctx, worktreePath)}\n\n${buildSessionRulesBlock(ctx)}`;
   if (ctx.sessionId !== undefined && ctx.sessionId !== "") {
     const feedbacks = readdirSync(ctx.artifactsDir)
       .filter((f) => /^feedback-\d+\.md$/.test(f))

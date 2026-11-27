@@ -264,7 +264,7 @@ export function buildSeededSettings(opts: {
             },
             {
               type: "command",
-              command: "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-schema.sh",
+              command: "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-background.sh",
             },
           ],
         },

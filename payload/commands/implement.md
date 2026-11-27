@@ -36,10 +36,10 @@ These facts are pre-verified — do not re-investigate them:
   one's stdout persists in context and gets re-read on every subsequent turn — verbose build/test
   output compounds across all of them into a large chunk of this session's token cost. Suffix Maven
   invocations with `-q` by default (e.g. `./mvnw compile -q`,
-  `./mvnw test -pl <module> -Dtest=<ClassName> -q`). On failure, do not re-run verbose to see
-  what broke — pipe the failing invocation's output through something like `tail -n 100` or
-  `grep -A20 -B5 -i 'error\|failure'` to extract just the relevant failure text before deciding
-  next steps.
+  `./mvnw test -pl <module> -Dtest=<ClassName> -q`), and send their output to the log file the
+  Session rules block names, then read only its tail. On failure, do not re-run verbose to see what
+  broke — `grep -A20 -B5 -i 'error\|failure'` on that log extracts the relevant failure text before
+  you decide next steps.
 
 ---
 

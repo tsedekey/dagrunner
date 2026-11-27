@@ -24,7 +24,7 @@ export type NodeLaunchEnv = {
   /** Absolute path to <runDir>/<nodeId>/ */
   DAGRUN_ARTIFACTS: string;
   DAGRUN_WORKTREE: string;
-  /** The current node's id — used by stop-schema.sh and session-end.sh */
+  /** The current node's id — used by session-end.sh */
   DAGRUN_NODE_ID: string;
   /** Absolute path to the run directory (runs/<run-id>/) — used by session-end.sh */
   DAGRUN_RUN_DIR: string;

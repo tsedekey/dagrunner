@@ -63,9 +63,12 @@ the SessionStart sync, artifact writes, and the SessionEnd reflection-capture ho
 
 Every dagrunner node session is a single, non-resumable SDK `query()` call — nothing external ever
 resumes or re-invokes it later. `ScheduleWakeup` is therefore disallowed for all nodes (`sdk-runner.ts`,
-`disallowedTools`) — it persists a wakeup for an external scheduler dagrunner never wires up. A Bash
-command that auto-backgrounds (e.g. a long Maven build) must be polled to completion synchronously,
-within the same turn, via `TaskOutput`/`Monitor` — never treated as "come back later."
+`disallowedTools`) — it persists a wakeup for an external scheduler dagrunner never wires up. Ending
+a turn closes the session and Claude Code kills every background task, so a node must never end its
+turn while one runs. The `stop-background` Stop hook enforces that (it blocks the stop while the Stop
+event's `background_tasks` is non-empty), and the shared Session rules block (`buildSessionRulesBlock`,
+appended to every node prompt) tells the node to wait with `Monitor` or by reading the task's output
+file — `TaskOutput` no longer exists. Payload commands must not repeat these rules.
 
 ## Grill Me / sibling walkthrough sessions
 

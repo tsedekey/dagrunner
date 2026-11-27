@@ -238,9 +238,13 @@ wiring would have made invisible (the mock content contains no placeholder token
 (since-removed) verify node read the "you will be notified" message as "come back later", called
 `ScheduleWakeup` and ended its turn — but nothing ever resumes a node's session (see §6's
 `disallowedTools` note), so the run idled until the harness killed the task. `ScheduleWakeup` is
-mechanically disallowed for EVERY node (§6); a node that backgrounds a long command must poll it to
-completion synchronously via `TaskOutput`/`Monitor` within the same turn. This rule is not
-verify-specific and was not superseded by the node's removal.
+mechanically disallowed for EVERY node (§6). Ending a turn with a background task running kills the
+task (runs `54177-1`, `154-1`, `70863-1`), so a seeded `stop-background` Stop hook blocks the stop
+while the event's `background_tasks` is non-empty (bounded, 40 blocks per session by default), and a
+Session rules block appended to every node prompt (`buildSessionRulesBlock`) tells the node to wait
+with `Monitor` or by reading the task's output file in the same turn (`TaskOutput` was removed from
+Claude Code). See `DECISIONS.md § background-stop-guard`. This rule is not verify-specific and was
+not superseded by the node's removal.
 
 ---
 

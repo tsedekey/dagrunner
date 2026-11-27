@@ -19,6 +19,7 @@ import {
   applyNodeOptions,
   buildNodePrompt,
   buildRunEnvironmentBlock,
+  buildSessionRulesBlock,
 } from "./sdk-runner.js";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -193,6 +194,17 @@ test("teeth-check: seeded settings always wire the deny-guard (stop-verifier) ho
   );
 });
 
+test("teeth-check: seeded settings wire the stop-background guard (a one-shot node must not end with a task running)", () => {
+  const s = minimalSettings();
+  const hooks = s["hooks"] as Record<string, unknown>;
+  const stopGroups = hooks?.["Stop"] as Array<{ hooks: Array<{ command: string }> }>;
+  const stopCommands = (stopGroups ?? []).flatMap((g) => (g.hooks ?? []).map((h) => h.command));
+  assert.ok(
+    stopCommands.some((c) => c.includes("stop-background")),
+    `stop-background hook must be present in Stop hooks; got: ${JSON.stringify(stopCommands)}`,
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Run-environment block — the engine hands nodes their literal paths
 // ---------------------------------------------------------------------------
@@ -214,7 +226,7 @@ test("buildNodePrompt: first run = slash command + single space + block with the
   assert.ok(prompt.includes(ctx.artifactsDir));
   assert.ok(prompt.includes(ctx.runDir));
   assert.ok(prompt.includes(wt));
-  assert.ok(prompt.endsWith("</run-environment>"));
+  assert.ok(prompt.endsWith("</session-rules>"), prompt);
 });
 
 test("buildNodePrompt: feedback resume keeps <reviewer-feedback> first and appends the block", () => {
@@ -228,7 +240,7 @@ test("buildNodePrompt: feedback resume keeps <reviewer-feedback> first and appen
   assert.ok(prompt.startsWith("<reviewer-feedback>\nplease add a test\n</reviewer-feedback>"), prompt);
   assert.ok(prompt.includes(join(ctx.artifactsDir, "summary.md")), "default revision instruction unchanged");
   assert.ok(prompt.includes(`artifactsDir (`) && prompt.includes(ctx.artifactsDir));
-  assert.ok(prompt.endsWith("</run-environment>"));
+  assert.ok(prompt.endsWith("</session-rules>"), prompt);
 });
 
 test("buildNodePrompt: resumed session without a feedback file still carries the block", () => {
@@ -248,6 +260,42 @@ test("buildRunEnvironmentBlock: paths only — no env values, no secrets", () =>
     assert.ok(block.includes("- runId: r1"));
   } finally {
     delete process.env["ANTHROPIC_API_KEY"];
+  }
+});
+
+test("buildSessionRulesBlock: one-shot rules with the literal artifactsDir; waits with Monitor, never TaskOutput", () => {
+  const { ctx } = promptFixture();
+  const block = buildSessionRulesBlock(ctx);
+  assert.ok(block.startsWith("<session-rules>\n") && block.endsWith("\n</session-rules>"));
+  assert.ok(block.includes("one-shot"), "says the session is one-shot");
+  assert.ok(block.includes("Monitor") && block.includes("TaskStop"), "names the way to wait and the way out");
+  assert.ok(block.includes('timeout" parameter to 600000') || block.includes("timeout 600000"), "says to set the 10-minute Bash timeout");
+  assert.ok(block.includes(`${ctx.artifactsDir}/mvn.log`), "log path is the literal artifactsDir");
+  assert.ok(!/TaskOutput/.test(block), "TaskOutput no longer exists in Claude Code");
+});
+
+test("buildNodePrompt: every prompt shape carries the session rules after the run-environment block", () => {
+  const { ctx, wt } = promptFixture();
+  const first = buildNodePrompt(baseNode({ command: "/implement" }), ctx, wt);
+  writeFileSync(join(ctx.artifactsDir, "feedback-1.md"), "amend\n");
+  const withFeedback = buildNodePrompt(baseNode({ command: "/fix" }), { ...ctx, sessionId: "s" }, wt);
+  const resumed = buildNodePrompt(baseNode({ command: "/fix" }), { ...ctx, sessionId: "s" }, wt);
+  for (const p of [first, withFeedback, resumed]) {
+    const env = p.indexOf("</run-environment>");
+    assert.ok(env > 0 && p.indexOf("<session-rules>") > env, p);
+  }
+});
+
+test("payload: the session rules live only in the shared block — no command prescribes TaskOutput or run_in_background", () => {
+  const dirs = ["../../payload/commands/", "../../payload/siblings/commands/"].map(
+    (d) => new URL(d, import.meta.url).pathname,
+  );
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+      const text = readFileSync(join(dir, name), "utf8");
+      assert.ok(!/TaskOutput/.test(text), `${name} names TaskOutput, a tool Claude Code removed`);
+      assert.ok(!/run_in_background/.test(text), `${name} repeats the background rules instead of relying on the shared block`);
+    }
   }
 });
 
