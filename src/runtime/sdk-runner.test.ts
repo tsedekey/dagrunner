@@ -299,6 +299,25 @@ test("payload: the session rules live only in the shared block — no command pr
   }
 });
 
+test("payload: no command prescribes a `; echo ...$?` chain — the node's Bash allow-list denies it (runs 56954-1, 60513-1, 64250-1)", () => {
+  const dirs = ["../../payload/commands/", "../../payload/siblings/commands/"].map(
+    (d) => new URL(d, import.meta.url).pathname,
+  );
+  for (const dir of dirs) {
+    for (const name of readdirSync(dir).filter((n) => n.endsWith(".md"))) {
+      const text = readFileSync(join(dir, name), "utf8");
+      assert.ok(!/;\s*echo\s+"?[^`\n]*\$\?/.test(text), `${name} prescribes a "; echo $?" chain; use "cmd && echo ok || echo failed"`);
+    }
+  }
+});
+
+test("buildSessionRulesBlock: gives a fallback when the log redirect is refused, and still forbids the pipe", () => {
+  const { ctx } = promptFixture();
+  const block = buildSessionRulesBlock(ctx);
+  assert.ok(/refused/.test(block) && /exit code/.test(block), "needs a fallback that keeps the exit code visible");
+  assert.ok(/Never pipe/.test(block));
+});
+
 test("payload/commands no longer tell nodes a literal path is unobtainable or to avoid the Write tool", () => {
   const dir = join(new URL("../../payload/commands/", import.meta.url).pathname);
   const banned = [

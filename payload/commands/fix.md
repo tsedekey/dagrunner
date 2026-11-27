@@ -52,7 +52,7 @@ For each actionable finding in order:
    - New `*Test.java`: `cd java && ./mvnw test -pl <module> -Dtest=<ClassName> -q`
    - New `*IT.java`: these are Testcontainers-backed. Before your _first_ `*IT.java` execution attempt
      this session (once per session, not per finding), check Docker reachability:
-     `docker info > /dev/null 2>&1; echo "docker_reachable=$?"`. If `docker_reachable` is `0`:
+     `docker info > /dev/null 2>&1 && echo docker_reachable=0 || echo docker_reachable=1`. If `docker_reachable` is `0`:
      `cd java && ./mvnw verify -pl <module> -Dit.test=<ClassName> -q`, same as always. If it is not
      `0`: do NOT run `./mvnw verify`/`-Dit.test=...` — only compile it
      (`cd java && ./mvnw test-compile -pl <module> -q`) and note in `summary.md` that this IT
@@ -95,7 +95,7 @@ Run the project's tests to confirm nothing is broken:
 - If a `ts/package.json` is present: `npm --prefix ts test`
 - If a `java/pom.xml` is present: check whether any `*IT.java` files were added or modified in this run.
   - If yes: reuse this session's Docker reachability check from Step 2 item 4 if already run;
-    otherwise run it now (`docker info > /dev/null 2>&1; echo "docker_reachable=$?"`). If
+    otherwise run it now (`docker info > /dev/null 2>&1 && echo docker_reachable=0 || echo docker_reachable=1`). If
     reachable: `cd java && ./mvnw verify -q` (runs both Surefire unit tests and Failsafe ITs), same
     as always. If not reachable: run `cd java && ./mvnw test -q` (Surefire only) plus
     `./mvnw test-compile -q` to confirm the IT(s) still compile, and record in `summary.md`'s

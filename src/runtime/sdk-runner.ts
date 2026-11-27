@@ -212,7 +212,7 @@ export function buildSessionRulesBlock(ctx: ExecutionCtx): string {
     "This session is one-shot: when you end your turn it closes, nothing ever resumes it, and every background task is killed. A Stop hook refuses to let you end a turn while a background task runs.",
     '- Run long commands in the foreground and set the Bash "timeout" parameter to 600000 (10 minutes, the maximum).',
     "- If a task is running in the background anyway, wait for it in this same turn with Monitor, or Read its output file, until it finishes. Stop one you no longer need with TaskStop. Never end your turn expecting a notification; ScheduleWakeup is not available.",
-    `- Keep the real exit code visible. Send build and test output to a file and read it in a second call: \`./mvnw <goal> -q > ${log} 2>&1\`, then \`tail -n 80 ${log}\`. Never pipe a build or test command into tail or grep: the pipe hides a failed build as success.`,
+    `- Keep the real exit code visible. Send build and test output to a file and read it in a second call: \`./mvnw <goal> -q > ${log} 2>&1\`, then \`tail -n 80 ${log}\`. Never pipe a build or test command into tail or grep: the pipe hides a failed build as success. If the redirect is refused, run the command bare (with -q) and read its exit code from the tool result, which is shown for a failure; still do not pipe it.`,
     "</session-rules>",
   ].join("\n");
 }
