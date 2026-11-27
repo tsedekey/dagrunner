@@ -9,7 +9,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { existsSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, mkdirSync, statSync, statfsSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -30,7 +30,10 @@ const _require = createRequire(import.meta.url);
 // PreflightResult
 // ---------------------------------------------------------------------------
 
-export type PreflightResult = { ok: true } | { ok: false; failures: string[] };
+/** `warnings` never change `ok`: the run may start, but the operator should read them. */
+export type PreflightResult =
+  | { ok: true; warnings?: string[] }
+  | { ok: false; failures: string[]; warnings?: string[] };
 
 // ---------------------------------------------------------------------------
 // Pure check functions — injectable for unit tests
@@ -138,6 +141,50 @@ export function checkDevharnessIsMainCheckout(
 }
 
 // ---------------------------------------------------------------------------
+// Disk space (warning only)
+// ---------------------------------------------------------------------------
+
+/** Below this much free space on a volume, builds and Maven installs start failing mid-run. */
+export const MIN_FREE_BYTES = 10 * 1024 ** 3;
+
+export type Volume = { id: string; freeBytes: number };
+
+export function realStatVolume(path: string): Volume {
+  const fs = statfsSync(path);
+  return { id: String(statSync(path).dev), freeBytes: Number(fs.bavail) * Number(fs.bsize) };
+}
+
+function formatBytes(n: number): string {
+  return n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GiB` : `${Math.round(n / 1024 ** 2)} MiB`;
+}
+
+/** One warning per volume that is below MIN_FREE_BYTES. A path whose volume cannot be read is skipped. */
+export function checkDiskSpace(
+  paths: Array<{ label: string; path: string }>,
+  statVolume: (path: string) => Volume = realStatVolume,
+): string[] {
+  const seen = new Set<string>();
+  const warnings: string[] = [];
+  for (const { label, path } of paths) {
+    let vol: Volume;
+    try {
+      vol = statVolume(path);
+    } catch {
+      continue;
+    }
+    if (seen.has(vol.id)) continue;
+    seen.add(vol.id);
+    if (vol.freeBytes < MIN_FREE_BYTES) {
+      warnings.push(
+        `Low disk space: ${formatBytes(vol.freeBytes)} free on the volume holding the ${label} (${path}). ` +
+          `Builds and Maven installs fail with "No space left on device" when it runs out; warns below ${formatBytes(MIN_FREE_BYTES)}.`,
+      );
+    }
+  }
+  return warnings;
+}
+
+// ---------------------------------------------------------------------------
 // runPreflight
 // ---------------------------------------------------------------------------
 
@@ -161,6 +208,8 @@ export function runPreflight(
      * real asdf, except in mock-executor mode, which runs no real node and needs no JDK.
      */
     toolEnv?: ToolEnv;
+    /** Volume probe for the disk-space warning; defaults to statfs. */
+    statVolume?: (path: string) => Volume;
   } = {},
 ): PreflightResult {
   const failures: string[] = [];
@@ -324,15 +373,32 @@ export function runPreflight(
   // B. claudeConfigDir exists when configured
   failures.push(...checkClaudeConfigDir(config.claudeConfigDir));
 
-  if (failures.length === 0) return { ok: true };
-  return { ok: false, failures };
+  // Disk space: a warning, never a failure (an operator may knowingly start on a small disk).
+  const warnings = checkDiskSpace(
+    [
+      { label: "dagrunner home", path: homeDir },
+      { label: "Maven repository", path: existsSync(join(homedir(), ".m2")) ? join(homedir(), ".m2") : homedir() },
+      ...(existsSync(config.DEVHARNESS_SRC) ? [{ label: "DEVHARNESS_SRC checkout", path: config.DEVHARNESS_SRC }] : []),
+    ],
+    opts.statVolume,
+  );
+  const withWarnings = warnings.length > 0 ? { warnings } : {};
+  if (failures.length === 0) return { ok: true, ...withWarnings };
+  return { ok: false, failures, ...withWarnings };
 }
 
 // ---------------------------------------------------------------------------
 // printPreflightResult — human-readable output
 // ---------------------------------------------------------------------------
 
+export function printPreflightWarnings(result: PreflightResult): void {
+  for (const w of result.warnings ?? []) {
+    process.stderr.write(`⚠️  dagrun preflight warning: ${w}\n`);
+  }
+}
+
 export function printPreflightResult(result: PreflightResult): void {
+  printPreflightWarnings(result);
   if (result.ok) {
     process.stdout.write("🚀 dagrun preflight: all checks passed\n");
     return;

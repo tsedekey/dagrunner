@@ -36,7 +36,11 @@ import {
   checkNodeVersion,
   checkStaleLock,
   checkDevharnessIsMainCheckout,
+  checkDiskSpace,
+  printPreflightResult,
+  MIN_FREE_BYTES,
   type AgentContext,
+  type Volume,
 } from "./preflight.js";
 import type { DagrunnerConfig } from "../config/xdg.js";
 import type { VersionInfo } from "../config/version.js";
@@ -545,4 +549,57 @@ test("runPreflight: Java that does not resolve to a real install is a failure na
   });
   const goodText = good.ok ? "" : good.failures.join("\n");
   assert.ok(!/bin\/java|asdf where java/.test(goodText), goodText);
+});
+
+// ---------------------------------------------------------------------------
+// Low disk space is a warning, never a failure
+// ---------------------------------------------------------------------------
+
+const GIB = 1024 ** 3;
+const volumes = (free: Record<string, number>) => (path: string): Volume => {
+  const hit = Object.entries(free).find(([prefix]) => path.startsWith(prefix));
+  if (hit === undefined) throw new Error(`no fake volume for ${path}`);
+  return { id: hit[0], freeBytes: hit[1] };
+};
+
+test("checkDiskSpace: warns below the threshold, names the path and the free space, says what breaks", () => {
+  const w = checkDiskSpace([{ label: "dagrunner home", path: "/data/home" }], volumes({ "/data": 480 * 1024 * 1024 }));
+  assert.equal(w.length, 1);
+  assert.match(w[0] as string, /dagrunner home/);
+  assert.match(w[0] as string, /\/data\/home/);
+  assert.match(w[0] as string, /480 MiB/);
+  assert.match(w[0] as string, /No space left on device/);
+});
+
+test("checkDiskSpace: no warning at or above the threshold; one warning per volume, not per path", () => {
+  assert.deepEqual(checkDiskSpace([{ label: "home", path: "/data/h" }], volumes({ "/data": MIN_FREE_BYTES })), []);
+  const w = checkDiskSpace(
+    [
+      { label: "dagrunner home", path: "/data/home" },
+      { label: "Maven repository", path: "/data/m2" },
+      { label: "DEVHARNESS_SRC", path: "/other/src" },
+    ],
+    volumes({ "/data": 1 * GIB, "/other": 500 * GIB }),
+  );
+  assert.equal(w.length, 1, "two paths on the same low volume warn once");
+});
+
+test("checkDiskSpace: a path whose volume cannot be read is skipped, not a crash", () => {
+  assert.deepEqual(checkDiskSpace([{ label: "x", path: "/nowhere" }], () => { throw new Error("ENOENT"); }), []);
+});
+
+test("runPreflight: low disk space adds a warning and leaves the result ok; printPreflightResult shows it on stderr", () => {
+  const repo = makeMainCheckout();
+  const homeDir = mkdtempSync(join(tmpdir(), "dr-pf-chk-"));
+  for (const sub of ["runs", "inbox", "store"]) mkdirSync(join(homeDir, sub), { recursive: true });
+  const result = runPreflight({ DEVHARNESS_SRC: repo }, homeDir, { statVolume: () => ({ id: "v", freeBytes: 2 * GIB }) });
+  const failures = result.ok ? [] : result.failures;
+  assert.ok(!failures.some((f) => /disk|space/i.test(f)), "disk space is never a failure");
+  assert.ok((result.warnings ?? []).some((w) => /2\.0 GiB/.test(w)), JSON.stringify(result.warnings));
+
+  const real = process.stderr.write.bind(process.stderr);
+  let err = "";
+  process.stderr.write = ((c: string | Uint8Array) => { err += String(c); return true; }) as typeof process.stderr.write;
+  try { printPreflightResult({ ok: true, warnings: ["Low disk space: test"] }); } finally { process.stderr.write = real; }
+  assert.match(err, /warning.*Low disk space: test/i);
 });

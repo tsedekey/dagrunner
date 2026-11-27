@@ -83,6 +83,7 @@ import {
 import {
   runPreflight,
   printPreflightResult,
+  printPreflightWarnings,
   getAgentContext,
   formatAgentContext,
   writeAgentContextFile,
@@ -265,6 +266,7 @@ async function cmdStart(argv: string[]): Promise<void> {
     printPreflightResult(preflight);
     process.exit(1);
   }
+  printPreflightWarnings(preflight);
 
   // Visible before any node runs, even when the user skips standalone `dagrun preflight`.
   process.stdout.write(`${formatVersionBanner(getVersionInfo())}\n`);
