@@ -18,6 +18,7 @@ import {
 import {
   assertLockAvailable,
   assertNoLiveDriver,
+  isPidAlive,
   releaseLock,
   readLock,
 } from "../core/lock.js";
@@ -70,7 +71,9 @@ import {
 } from "../runtime/gate-cli.js";
 import {
   selfInvocation,
+  sleepSync,
   spawnDetached,
+  waitUntilSettled,
   withoutFlag,
   withoutFlagAndValue,
 } from "../runtime/detach.js";
@@ -161,12 +164,44 @@ function printDetached(runId: string, pid: number, logPath: string): void {
   );
 }
 
-/** Spawn this same CLI command (minus --detach) as a detached driver logging to <runDir>/driver.log. */
-function detachSelf(homeDir: string, runId: string, cliArgs: string[]): void {
+/** Gate decisions recorded in the run so far, across all nodes: a processed decision always appends one. */
+function gateDecisionCount(homeDir: string, runId: string): number {
+  const stateFile = join(homeDir, "runs", runId, "state.json");
+  if (!existsSync(stateFile)) return 0;
+  return Object.values(readState(stateFile).nodes).reduce((n, ns) => n + ns.gateHistory.length, 0);
+}
+
+/**
+ * Spawn this same CLI command (minus --detach) as a detached driver logging to <runDir>/driver.log.
+ * With `settle` (a command that carries a gate decision) the parent also waits, bounded and
+ * read-only, until the child has recorded that decision: returning earlier leaves state.json
+ * describing the pause BEFORE the decision, so a poller of `status --json` would read the old gate
+ * as the new one. Returns the exit code.
+ */
+function detachSelf(homeDir: string, runId: string, cliArgs: string[], opts: { settle?: boolean } = {}): number {
   const logPath = join(homeDir, "runs", runId, "driver.log");
   const inv = selfInvocation(withoutFlag(cliArgs, "--detach"));
+  const before = opts.settle === true ? gateDecisionCount(homeDir, runId) : 0;
   const pid = spawnDetached({ command: inv.command, args: inv.args, logPath });
   printDetached(runId, pid, logPath);
+  if (opts.settle !== true) return 0;
+
+  const outcome = waitUntilSettled({
+    settled: () => gateDecisionCount(homeDir, runId) > before,
+    childAlive: () => isPidAlive(pid),
+    sleep: sleepSync,
+    now: Date.now,
+  });
+  if (outcome === "timeout") {
+    process.stderr.write(
+      `dagrun: the detached driver has not recorded the decision after 10s — read \`dagrun gate show\` for the current gate before trusting \`status --json\`\n`,
+    );
+  } else if (outcome === "exited") {
+    const tail = existsSync(logPath) ? readFileSync(logPath, "utf8").trim().split("\n").slice(-8).join("\n") : "(no log)";
+    process.stderr.write(`dagrun: the detached driver exited without recording the decision — last lines of ${logPath}:\n${tail}\n`);
+    return 1;
+  }
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -386,7 +421,10 @@ async function cmdResume(argv: string[]): Promise<void> {
         assertRunWorktreeExists(readState(stateFileR), config.DEVHARNESS_SRC),
       );
     }
-    detachSelf(homeDir, runId, ["resume", ...argv]);
+    const code = detachSelf(homeDir, runId, ["resume", ...argv], {
+      settle: hasFlag(argv, "--approve") || hasFlag(argv, "--reject"),
+    });
+    if (code !== 0) process.exit(code);
     return;
   }
 
@@ -502,8 +540,7 @@ async function cmdGate(argv: string[]): Promise<void> {
         ? {
             detach: () => {
               assertNoLiveDriver(homeDir, runId);
-              detachSelf(homeDir, runId, ["gate", ...argv]);
-              return 0;
+              return detachSelf(homeDir, runId, ["gate", ...argv], { settle: true });
             },
           }
         : {}),

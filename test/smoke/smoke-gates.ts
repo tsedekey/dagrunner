@@ -541,6 +541,12 @@ async function failedStart(over: Record<string, string>) {
   const dec1 = cli([...decideArgs(rb, ["--confirm", cid]), "--detach"]);
   assert.equal(dec1.status, 0, `decide --detach failed: ${dec1.stdout}${dec1.stderr}`);
   assert.equal(detachedOut(dec1.stdout).runId, d.runId);
+  // The trap: a poller that starts right after `decide --confirm --detach` returns must not be handed the gate that was just decided.
+  const justAfter = statusJson(d.runId);
+  assert.ok(
+    !(justAfter.awaitingGate?.nodeId === "fix" && justAfter.awaitingGate.revision === rb.revision),
+    `status still reports the decided fix gate right after decide --detach returned: ${JSON.stringify(justAfter.awaitingGate)}`,
+  );
   const atPr = await waitFor(d.runId, (j) => j.status === "awaiting-gate" && j.awaitingGate?.nodeId === "pr" && j.awaitingGate.revision != null, "awaiting-gate at pr");
   assert.equal(atPr.stale, false);
   assert.equal(atPr.nodes["fix"]?.status, "done");

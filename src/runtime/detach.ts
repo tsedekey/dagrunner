@@ -65,3 +65,34 @@ export function spawnDetached(opts: {
     closeSync(fd);
   }
 }
+
+export type Settled = "settled" | "exited" | "timeout";
+
+/**
+ * Block (bounded) until `settled()` holds — the detached driver has recorded what it was started
+ * for — or the child exits, so a caller never returns while the run's state still describes the
+ * moment BEFORE the decision (a poller would read the old pause as the new one). Read-only: it
+ * only polls; the parent never takes the lock or mutates the run.
+ */
+export function waitUntilSettled(opts: {
+  settled: () => boolean;
+  childAlive: () => boolean;
+  sleep: (ms: number) => void;
+  now: () => number;
+  pollMs?: number;
+  timeoutMs?: number;
+}): Settled {
+  const pollMs = opts.pollMs ?? 50;
+  const deadline = opts.now() + (opts.timeoutMs ?? 10_000);
+  for (;;) {
+    if (opts.settled()) return "settled";
+    if (!opts.childAlive()) return opts.settled() ? "settled" : "exited";
+    if (opts.now() >= deadline) return "timeout";
+    opts.sleep(pollMs);
+  }
+}
+
+/** Synchronous sleep (the detaching parent has nothing else to do). */
+export function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
