@@ -38,6 +38,27 @@ cat "<runDir>/fix/summary.md" 2>/dev/null
 
 - The plan is the contract and the source of the PR's goal; `implement/red-evidence.md` is the proof that the test failed before the change and passes after it. There is no separate implementation guide.
 
+## Message rules — one header for the commit and the PR title
+
+Write the header and the body once, here. Step 3 uses the same header for `title` and Step 4 for
+`git commit`. camunda/camunda does not squash-merge, so this subject lands in `main` exactly as
+written.
+
+- **Header:** `<type>: <description>` — a conventional type (`fix:` for a bugfix workflow, `feat:`
+  for a feature workflow, otherwise the type that fits), no scope, at most 120 characters (shorter
+  is better), no trailing period, and no run id or any other suffix. It names the **effect** a user
+  or operator sees ("prevent Optimize sign-in failure when the client secret is set in
+  `camunda.identity.clientSecret`"), not the **mechanism** ("bridge identity client secret in the
+  post-processor").
+- **Body:** a blank line after the header, then the problem and its root cause first, then what the
+  change does. Hard-wrap at about 72 columns. Never restate the diff. Skip the body only when the
+  header already says all of that.
+- **No trailers** — no Co-Authored-By, no Signed-off-by, no "Generated with …", no run id.
+- **Files:** only the paths in `deliverables.txt` (Step 4 enforces it).
+- **Self-check before you report:** run `git log -1 --format=%B` and compare the real message with
+  every rule above. If one fails and the commit is still local (it is never pushed from this
+  session), fix it with `git commit --amend`.
+
 ## Step 2 — Compose the PR body
 
 Follow the Camunda PR template exactly:
@@ -70,19 +91,20 @@ BODY
 
 Write `pr-meta.json` into `artifactsDir` (Write tool with the literal path, or the heredoc below):
 
-The `title` field must follow [Conventional Commits](https://www.conventionalcommits.org/) format
-as required by the Camunda monorepo:
+The `title` field is **the same text as the commit header** from the Message rules above — a
+[Conventional Commits](https://www.conventionalcommits.org/) header the Camunda monorepo requires:
 
 ```
-<type>: <short description>
+<type>: <description>
 ```
 
 - **type** — dagrunner sets `DAGRUN_PR_TITLE_PREFIX` in your environment to the correct type prefix
   for this workflow (e.g. `feat:`). Use it verbatim if you can read it; reading it needs a variable
   expansion the sandbox may reject, in which case derive the type from `plan.md` and
   `implement/summary.md` (a bugfix workflow is `fix:`, a feature workflow `feat:`).
-- **short description** — lowercase, imperative mood, no period, ≤60 chars after the prefix.
-  Example: `feat: add retry logic to job activation` ✓ `feat: Added Retry Logic` ✗
+- **description** — whatever the Message rules require: names the effect, no scope, at most 120
+  characters, no suffix. Example: `fix: prevent sign-in failure when the client secret is set in
+  camunda.identity.clientSecret` (one line).
 
 First, run this to get the branch name:
 
@@ -100,7 +122,7 @@ cat > "<artifactsDir>/pr-meta.json" << 'META'
   "branch": "<branch name from the command above — literal text, not a variable>",
   "worktreePath": "<worktree>",
   "bodyPath": "<artifactsDir>/body.md",
-  "title": "<type>: <short description>",
+  "title": "<the commit header from the Message rules>",
   "createdAt": "<ISO timestamp>"
 }
 META
@@ -124,6 +146,11 @@ Check for uncommitted changes in the worktree:
 cd "<worktree>"
 git status --short
 ```
+
+No earlier node commits, so this step normally creates the commit. If the branch already holds the
+run's commit from an earlier pass of this node (a gate amend: `git log --oneline <base>..HEAD`,
+where `<base>` is the base branch named in `plan/plan.md`, normally `main`), amend that commit
+instead of adding a second one.
 
 If there are uncommitted changes, commit **only the declared deliverables** — never
 `git add -A` / `git add .`. The worktree may hold unrelated dirty files (pre-existing
@@ -156,7 +183,7 @@ if [ -n "$unexpected" ]; then
   echo "$unexpected" >&2
   exit 1
 fi
-git commit -m "<type>: <short description> (dagrun: <runId>)"
+git commit -m "<header from the Message rules>" -m "<body, hard-wrapped at about 72 columns>"
 ```
 
 If the safety net fires, stop and report the unexpected paths loudly in your final output; never
@@ -164,12 +191,8 @@ commit a partial set silently and never add the paths to the list just to get pa
 unless they are demonstrably part of the fix. Dirty files left out of the commit are expected —
 list them in your final output.
 
-Add a description (a second `-m`) only when it earns its place — it explains something the
-subject can't: non-obvious code, a workaround, or context a reviewer would otherwise be missing.
-Skip it when the subject already says enough; never restate the diff in prose. No trailers — no
-Co-Authored-By, no other trailers.
-
-Under normal flow `implement.md` commits first — this is a no-op if that happened.
+The second `-m` is the body from the Message rules (problem and root cause first; omit it only when the
+header says everything). No trailers. Run the self-check from the Message rules once the commit exists.
 
 ## Step 5 — Suggest reviewers (report-only)
 

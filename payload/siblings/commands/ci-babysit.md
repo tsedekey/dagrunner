@@ -170,10 +170,11 @@ Read the failure logs collected above. Before diagnosing, read this workspace's 
    git add <specific files>
    git commit -m "fix: <brief reason>"
    ```
-   Add a description (a second `-m`) only when it earns its place — it explains something the
-   subject can't: non-obvious code, a workaround, or context a reviewer would otherwise be
-   missing. Skip it when the subject already says enough; never restate the diff in prose. Still
-   no trailers — no Co-Authored-By, no other trailers.
+   The subject is a conventional type with no scope, at most 120 characters, that names the effect
+   of the fix rather than the mechanism, with no run id or other suffix. Add a description (a
+   second `-m`) only when it earns its place — the problem and root cause first, hard-wrapped at
+   about 72 columns; skip it when the subject already says enough, and never restate the diff.
+   Still no trailers — no Co-Authored-By, no other trailers.
    Then continue to Phase 4c for local verification.
 
 If there are no failing checks (e.g., checks are pending or all pass), skip to Phase 5.
