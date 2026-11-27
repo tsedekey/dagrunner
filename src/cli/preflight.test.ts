@@ -526,3 +526,23 @@ test("runPreflight: DEVHARNESS_SRC that is a linked worktree is reported", () =>
     assert.ok(result.failures.some((f) => /linked worktree/.test(f)), result.failures.join("\n"));
   }
 });
+
+test("runPreflight: Java that does not resolve to a real install is a failure naming DEVHARNESS_SRC; a working Java adds none", () => {
+  const repo = makeMainCheckout();
+  const homeDir = mkdtempSync(join(tmpdir(), "dr-pf-chk-"));
+  for (const sub of ["runs", "inbox", "store"]) mkdirSync(join(homeDir, sub), { recursive: true });
+  const emptyInstall = {
+    where: () => "/asdf/installs/java/temurin-25.0.3+9.0.LTS",
+    exists: () => false,
+  };
+  const bad = runPreflight({ DEVHARNESS_SRC: repo }, homeDir, { toolEnv: emptyInstall });
+  assert.equal(bad.ok, false);
+  if (bad.ok === false) {
+    assert.ok(bad.failures.some((f) => /cannot|has no/.test(f) && /no bin\/java/.test(f) && f.includes(repo)), bad.failures.join("\n"));
+  }
+  const good = runPreflight({ DEVHARNESS_SRC: repo }, homeDir, {
+    toolEnv: { where: () => "/asdf/installs/java/adoptopenjdk-25.0.1+8.0.LTS", exists: () => true },
+  });
+  const goodText = good.ok ? "" : good.failures.join("\n");
+  assert.ok(!/bin\/java|asdf where java/.test(goodText), goodText);
+});

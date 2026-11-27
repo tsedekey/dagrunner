@@ -8,14 +8,11 @@ These facts are pre-verified — do not re-investigate them:
   the env prefix, not the command itself.
 - **Format hook:** the PostToolUse formatter covers frontend files only (TypeScript, JS, CSS).
   Java and Kotlin files do not need a manual format call after editing.
-- **`.tool-versions` / Java version:** the worktree (`<worktree>`) is a separate directory tree
-  from the main repo. `asdf` traverses upward from the worktree and never reaches
-  `$DEVHARNESS_SRC`, so Java is not resolvable by default. If Maven fails with "No version is
-  set for command java", copy the `java` line from `$DEVHARNESS_SRC/.tool-versions` into the worktree's
-  `.tool-versions`:
-  ```bash
-  grep '^java ' "$DEVHARNESS_SRC/.tool-versions" >> "<worktree>/.tool-versions"
-  ```
+- **`.tool-versions` / Java version:** the engine pins Java and Maven for this worktree before you
+  start, from what asdf resolves in the main checkout, and refuses to start the run when no working
+  JDK resolves. Do not edit `.tool-versions` yourself. If Maven still fails with "No version is set
+  for command java", stop and report it in your final output as an environment failure; do not try to
+  repair the toolchain.
 - **`qa/acceptance-tests` module isolation:** this module resolves its ENTIRE dependency chain
   from `~/.m2`, NOT from the source tree — not just `clients/java`. When writing or modifying
   ITs in `qa/acceptance-tests`, install the full transitive closure first, before any compile or

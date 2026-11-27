@@ -429,40 +429,27 @@ function seedWorktreeExclude(worktreePath: string, patterns: string[]): void {
 }
 
 /**
- * Append java and maven tool entries to the worktree's .tool-versions, then
- * mark the file skip-worktree so the additions never appear as staged changes.
+ * Apply the java and maven pins (resolved from DEVHARNESS_SRC's asdf, see
+ * tool-versions.ts) to the worktree's .tool-versions, then mark the file
+ * skip-worktree so the change never appears as a staged change.
  *
  * Background: .tool-versions is a tracked file (contains "helm ...") so
  * .git/info/exclude has no effect on it. skip-worktree is the correct
  * per-worktree mechanism — git stops comparing the working-tree copy against
  * the index, so `git add` and `git commit` cannot pick up the additions.
+ * The repo's own file beats any parent .tool-versions in asdf's lookup, so
+ * a pin written here is what Maven in the worktree uses.
  *
  * ASDF_JAVA_VERSION env var does not work in this asdf setup (no upward
- * resolution), so the file edit is the only path. Maven env var does work
- * but both entries go here for consistency. Fail-soft: logs a warning on
- * error and never throws.
+ * resolution), so the file edit is the only path. Fail-soft: logs a warning
+ * on a file error and never throws (an unresolvable Java was already refused,
+ * loudly, before this ran).
  */
-function seedWorktreeToolVersions(worktreePath: string): void {
-  // Detect the latest installed temurin-21.* from asdf — Camunda main targets Java 21.
-  // Falls back to a known-good patch if asdf is unavailable.
-  const javaEntry = (() => {
-    try {
-      const out = execSync("asdf list java 2>/dev/null", {
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-      }).trim();
-      const ver = out
-        .split("\n")
-        .map((l) => l.trim())
-        .filter((l) => l.startsWith("temurin-25."))
-        .pop();
-      if (ver !== undefined) return `java ${ver}`;
-    } catch {
-      // asdf not on PATH
-    }
-    return "java temurin-25.0.3+9.0.LTS";
-  })();
-  const TOOL_ENTRIES = [javaEntry, "maven 3.9.9"];
+function seedWorktreeToolVersions(
+  worktreePath: string,
+  pins: ToolPins,
+  toolEnv: ToolEnv,
+): void {
   try {
     const tvPath = join(worktreePath, ".tool-versions");
     let existing = "";
@@ -472,20 +459,8 @@ function seedWorktreeToolVersions(worktreePath: string): void {
       // absent — will create it
     }
 
-    const toAdd = TOOL_ENTRIES.filter((entry) => {
-      const tool = (entry.split(" ")[0] ?? "").trim();
-      return !existing.split("\n").some((l) => l.trimStart().startsWith(tool));
-    });
-
-    if (toAdd.length > 0) {
-      const prefix =
-        existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
-      writeFileSync(
-        tvPath,
-        existing + prefix + toAdd.join("\n") + "\n",
-        "utf8",
-      );
-    }
+    const next = applyToolPins(existing, pins, worktreePath, toolEnv);
+    if (next !== existing) writeFileSync(tvPath, next, "utf8");
 
     execSync("git update-index --skip-worktree .tool-versions", {
       cwd: worktreePath,
@@ -635,7 +610,7 @@ export function seedWorktreeSiblings(
  * The worktree already exists and may have been seeded by an earlier run (or hold
  * its own node_modules/.claude), so every step must be IDEMPOTENT: re-applying it
  * errors nowhere and changes nothing that was already seeded (the exclude block
- * is marker-guarded, .tool-versions entries are only added when absent,
+ * is marker-guarded, .tool-versions pins are only added or replaced when absent or broken,
  * node_modules links only where nothing is present, cpSync overwrites with the
  * same payload, settings.json is rewritten for THIS run's runDir). Pinned by
  * seed-run-worktree.test.ts. Fail-loud: a broken install (missing payload)
@@ -647,8 +622,17 @@ export function seedRunWorktree(opts: {
   homeDir: string;
   config: DagrunnerConfig;
   dagrunnerRoot: string;
+  /**
+   * Java/Maven pins resolved up front by resolvePins (fails loud before any side effect).
+   * Absent only for a run with an injected executor (tests, mock mode): no real node runs,
+   * so no toolchain is seeded.
+   */
+  toolPins?: ToolPins;
+  /** asdf boundary; defaults to the real asdf. */
+  toolEnv?: ToolEnv;
 }): void {
-  const { worktreePath, runDir, homeDir, config, dagrunnerRoot } = opts;
+  const { worktreePath, runDir, homeDir, config, dagrunnerRoot, toolPins } =
+    opts;
 
   // Structural scratch backstop: seed the repo's .git/info/exclude so known
   // artifact filenames can never be staged or committed even if a prompt
@@ -659,7 +643,9 @@ export function seedRunWorktree(opts: {
   // Seed java + maven into .tool-versions and mark skip-worktree so the
   // implement node's pre-commit format hook resolves both tools without the
   // node having to add them and accidentally committing them.
-  seedWorktreeToolVersions(worktreePath);
+  if (toolPins !== undefined) {
+    seedWorktreeToolVersions(worktreePath, toolPins, opts.toolEnv ?? realToolEnv());
+  }
 
   // Symlink node_modules from the main DEVHARNESS_SRC checkout into the
   // worktree so the implement node can run frontend tests against the changed
@@ -789,6 +775,13 @@ import {
   reenableBlockedDependents,
 } from "../core/dag.js";
 import { acquireLock, assertNoLiveDriver, releaseLock } from "../core/lock.js";
+import {
+  applyToolPins,
+  realToolEnv,
+  resolvePins,
+  type ToolEnv,
+  type ToolPins,
+} from "./tool-versions.js";
 import { makeSDKRunner } from "./sdk-runner.js";
 import { featureWorkflow } from "../workflow/feature-workflow.js";
 import { bugfixWorkflow } from "../workflow/bugfix-workflow.js";
@@ -1042,6 +1035,7 @@ export async function startRun(opts: {
   // the base, clean tracked files, base branch resolves, no other live run on it.
   // Fail loud, before any side effect other than the lock, and release the lock.
   let adopted: AdoptedWorktree;
+  let toolPins: ToolPins | undefined;
   try {
     adopted = validateAdoptedWorktree({
       worktreePath: opts.worktreePath,
@@ -1049,6 +1043,12 @@ export async function startRun(opts: {
       baseBranch,
       homeDir,
     });
+    // Java must resolve (fail loud) before the run dir or the worktree is touched. An injected
+    // executor (tests, mock mode) runs no real node, so it needs no toolchain pin.
+    toolPins =
+      opts.executorFactory === undefined
+        ? resolvePins(config.DEVHARNESS_SRC, realToolEnv())
+        : undefined;
   } catch (err) {
     releaseLock(homeDir);
     throw err;
@@ -1066,6 +1066,7 @@ export async function startRun(opts: {
     homeDir,
     config,
     dagrunnerRoot: new URL("../../", import.meta.url).pathname,
+    ...(toolPins !== undefined ? { toolPins } : {}),
   });
 
   const state: RunState = {

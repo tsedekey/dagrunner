@@ -22,6 +22,7 @@ import {
 import { readLock } from "../core/lock.js";
 import { isMainCheckout } from "../runtime/worktree.js";
 import type { VersionInfo } from "../config/version.js";
+import { checkJavaPin, type ToolEnv } from "../runtime/tool-versions.js";
 
 const _require = createRequire(import.meta.url);
 
@@ -155,6 +156,11 @@ export function runPreflight(
     baseBranch?: string;
     /** When true, ANTHROPIC_API_KEY must be absent (enterprise managed-auth). */
     requireManagedAuth?: boolean;
+    /**
+     * asdf boundary for the Java check. The check runs only when given: the CLI passes the
+     * real asdf, except in mock-executor mode, which runs no real node and needs no JDK.
+     */
+    toolEnv?: ToolEnv;
   } = {},
 ): PreflightResult {
   const failures: string[] = [];
@@ -218,6 +224,11 @@ export function runPreflight(
 
       // E. DEVHARNESS_SRC must be the main checkout, not a linked worktree
       failures.push(...checkDevharnessIsMainCheckout(config));
+
+      // F. Java must resolve (and be a real install) for the worktrees nodes run in
+      if (opts.toolEnv !== undefined) {
+        failures.push(...checkJavaPin(config.DEVHARNESS_SRC, opts.toolEnv));
+      }
     }
   }
 

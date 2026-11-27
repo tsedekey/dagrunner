@@ -74,6 +74,7 @@ import {
   withoutFlag,
   withoutFlagAndValue,
 } from "../runtime/detach.js";
+import { realToolEnv, type ToolEnv } from "../runtime/tool-versions.js";
 import { buildStatusJson } from "./status-json.js";
 import {
   createMockExecutor,
@@ -122,6 +123,11 @@ async function orFailAdoption<T>(fn: () => T | Promise<T>): Promise<T> {
     }
     throw err;
   }
+}
+
+/** Preflight's Java check uses the real asdf, except in mock-executor mode (no real node runs, so no JDK is needed). */
+function javaCheckOpts(): { toolEnv?: ToolEnv } {
+  return process.env["DAGRUN_MOCK_SCENARIOS"] ? {} : { toolEnv: realToolEnv() };
 }
 
 /**
@@ -185,6 +191,7 @@ async function cmdPreflight(argv: string[]): Promise<void> {
 
   const result = runPreflight(config, homeDir, {
     ...(baseBranch !== undefined ? { baseBranch } : {}),
+    ...javaCheckOpts(),
   });
   printPreflightResult(result);
 
@@ -253,7 +260,7 @@ async function cmdStart(argv: string[]): Promise<void> {
   assertAuth(config.claudeConfigDir);
 
   // Preflight checks — must pass before creating any worktrees.
-  const preflight = runPreflight(config, homeDir);
+  const preflight = runPreflight(config, homeDir, javaCheckOpts());
   if (!preflight.ok) {
     printPreflightResult(preflight);
     process.exit(1);

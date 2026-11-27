@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 import { seedRunWorktree } from "./run-engine.js";
+import type { ToolEnv, ToolPins } from "./tool-versions.js";
 
 const GIT_ID = [
   "-c",
@@ -38,6 +39,18 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const DAGRUNNER_ROOT = new URL("../../", import.meta.url).pathname;
+
+/** The seed's asdf boundary, faked: only these install dirs hold a working bin/<tool>. */
+const ASDF_INSTALLS = "/asdf/installs";
+const WORKING_JAVA = "adoptopenjdk-25.0.1+8.0.LTS";
+const PINS: ToolPins = { java: WORKING_JAVA, maven: "3.9.9" };
+const TOOL_ENV: ToolEnv = {
+  where: (tool, _cwd, version) => {
+    if (version === undefined) throw new Error("the seed must not re-resolve the pin");
+    return `${ASDF_INSTALLS}/${tool}/${version}`;
+  },
+  exists: (p) => p === `${ASDF_INSTALLS}/java/${WORKING_JAVA}/bin/java` || p === `${ASDF_INSTALLS}/maven/3.9.9/bin/mvn`,
+};
 
 /** Capture stderr while running fn (seed helpers are fail-soft: a failure is only a warning). */
 function captureStderr(fn: () => void): string {
@@ -97,6 +110,8 @@ test("seedRunWorktree: applying the full seed twice to one adopted worktree is a
       homeDir: home,
       config: { DEVHARNESS_SRC: repo, claudeConfigDir },
       dagrunnerRoot: DAGRUNNER_ROOT,
+      toolPins: PINS,
+      toolEnv: TOOL_ENV,
     });
 
   const warn1 = captureStderr(seed);
@@ -123,7 +138,7 @@ test("seedRunWorktree: applying the full seed twice to one adopted worktree is a
   );
   assert.match(
     after1[".tool-versions"] ?? "",
-    /^helm 3\.0\.0\njava .*\nmaven 3\.9\.9\n$/,
+    /^helm 3\.0\.0\njava adoptopenjdk-25\.0\.1\+8\.0\.LTS\nmaven 3\.9\.9\n$/,
   );
   assert.match(after1["ui/node_modules"] ?? "", /^-> .*ui\/node_modules$/);
   assert.equal(
@@ -192,4 +207,60 @@ test("seedRunWorktree: a node_modules symlink left dangling by an earlier seedin
     lstatSync(join(wt, "ui", "node_modules")).isSymbolicLink(),
     "the later node_modules dir was still seeded",
   );
+});
+
+test("seedRunWorktree: a re-seed replaces a bad Java pin left by an earlier seeding (empty install, run 70863-1) and stays invisible", () => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "dr-seed-repo-")));
+  git(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, ".tool-versions"), "helm 3.0.0\n");
+  writeFileSync(join(repo, "a.txt"), "one\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "init");
+  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), "dr-seed-wt-"))), "w");
+  git(repo, "worktree", "add", "-q", wt, "-b", "feat/badpin", "main");
+  // What the old seed wrote: the highest temurin-25.*, whose install dir has no bin/java.
+  writeFileSync(join(wt, ".tool-versions"), "helm 3.0.0\njava temurin-25.0.3+9.0.LTS\nmaven 3.9.9\n");
+  git(wt, "update-index", "--skip-worktree", ".tool-versions");
+
+  const home = mkdtempSync(join(tmpdir(), "dr-seed-home-"));
+  const runDir = join(home, "runs", "1-1");
+  mkdirSync(runDir, { recursive: true });
+  const warn = captureStderr(() =>
+    seedRunWorktree({
+      worktreePath: wt,
+      runDir,
+      homeDir: home,
+      config: { DEVHARNESS_SRC: repo, claudeConfigDir: mkdtempSync(join(tmpdir(), "dr-seed-claude-")) },
+      dagrunnerRoot: DAGRUNNER_ROOT,
+      toolPins: PINS,
+      toolEnv: TOOL_ENV,
+    }),
+  );
+  assert.equal(warn, "", `seed must be silent, got: ${warn}`);
+  assert.equal(
+    readFileSync(join(wt, ".tool-versions"), "utf8"),
+    "helm 3.0.0\njava adoptopenjdk-25.0.1+8.0.LTS\nmaven 3.9.9\n",
+  );
+  assert.equal(git(wt, "status", "--porcelain", "--untracked-files=no"), "");
+});
+
+test("seedRunWorktree: without pins (a run with an injected executor) the worktree's .tool-versions is left alone", () => {
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), "dr-seed-repo-")));
+  git(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, ".tool-versions"), "helm 3.0.0\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "init");
+  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), "dr-seed-wt-"))), "w");
+  git(repo, "worktree", "add", "-q", wt, "-b", "feat/nopins", "main");
+  const home = mkdtempSync(join(tmpdir(), "dr-seed-home-"));
+  const runDir = join(home, "runs", "1-1");
+  mkdirSync(runDir, { recursive: true });
+  seedRunWorktree({
+    worktreePath: wt,
+    runDir,
+    homeDir: home,
+    config: { DEVHARNESS_SRC: repo, claudeConfigDir: mkdtempSync(join(tmpdir(), "dr-seed-claude-")) },
+    dagrunnerRoot: DAGRUNNER_ROOT,
+  });
+  assert.equal(readFileSync(join(wt, ".tool-versions"), "utf8"), "helm 3.0.0\n");
 });
